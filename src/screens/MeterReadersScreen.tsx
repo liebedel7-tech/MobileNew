@@ -33,7 +33,8 @@ import { LoggerService } from '../services/loggerService';
 import { 
   TAGOLOAN_BARANGAYS, 
   calculateLocationOccupancies, 
-  areLocationsEqual
+  areLocationsEqual,
+  extractReaderRoutes
 } from '../constants/routes';
 import { SwipeableAlertBanner, SwipeableModalCard, AnimatePresence } from '../components/SwipeDismiss';
 
@@ -684,18 +685,21 @@ export const MeterReadersScreen: React.FC<MeterReadersScreenProps> = ({
                       Assigned Reading Routes:
                     </span>
                     <div className="flex flex-wrap gap-1">
-                      {reader.assignedRoutes && reader.assignedRoutes.length > 0 ? (
-                        reader.assignedRoutes.map((rt) => (
-                          <span
-                            key={rt}
-                            className="px-2 py-0.5 rounded-lg bg-slate-950 border border-slate-800 text-sky-400 text-[10px] font-mono"
-                          >
-                            {rt}
-                          </span>
-                        ))
-                      ) : (
-                        <span className="text-[10px] text-slate-500 italic">No routes assigned</span>
-                      )}
+                      {(() => {
+                        const routesList = extractReaderRoutes(reader);
+                        return routesList.length > 0 ? (
+                          routesList.map((rt) => (
+                            <span
+                              key={rt}
+                              className="px-2 py-0.5 rounded-lg bg-slate-950 border border-slate-800 text-sky-400 text-[10px] font-mono"
+                            >
+                              {rt}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-[10px] text-slate-500 italic">No routes assigned</span>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>

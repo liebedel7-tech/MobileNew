@@ -43,14 +43,78 @@ export function areLocationsEqual(a: string, b: string): boolean {
 }
 
 /**
- * Checks if a meter reader account is deactivated, terminated, or inactive.
+ * Extracts and normalizes all assigned barangay/route names from any reader payload shape
+ * (handles assignedRoutes[], comma-separated strings, targetRoute, zone, assignedZones, etc.).
+ */
+export function extractReaderRoutes(reader: any): string[] {
+  if (!reader) return [];
+  const rawSources = [
+    reader.assignedRoutes,
+    reader.routes,
+    reader.assignedZones,
+    reader.assignedBarangays,
+    reader.coverageAreas,
+    reader.targetRoute,
+    reader.zone,
+    reader.area,
+    reader.barangay,
+  ];
+
+  const collected: string[] = [];
+  const seen = new Set<string>();
+
+  const pushToken = (val: string) => {
+    const cleaned = val.trim();
+    if (!cleaned) return;
+    // Split comma, semicolon, pipe, or slash separated lists (e.g. "Casinglot, Rosario")
+    const parts = cleaned.split(/[,;|/]+/);
+    for (const part of parts) {
+      let item = part.trim().replace(/^zone\s*[\d-]+\s*:\s*/i, '').trim();
+      if (!item) continue;
+      // Map to official canonical Tagoloan barangay name when matched
+      const canonical = TAGOLOAN_BARANGAYS.find(b => normalizeLocationName(b) === normalizeLocationName(item));
+      if (canonical) {
+        item = canonical;
+      }
+      const key = normalizeLocationName(item);
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        collected.push(item);
+      }
+    }
+  };
+
+  for (const src of rawSources) {
+    if (!src) continue;
+    if (Array.isArray(src)) {
+      for (const entry of src) {
+        if (typeof entry === 'string') {
+          pushToken(entry);
+        } else if (entry && typeof entry === 'object') {
+          pushToken(String(entry.name || entry.location || entry.barangay || ''));
+        }
+      }
+    } else if (typeof src === 'string') {
+      pushToken(src);
+    }
+    // Once we find non-empty routes in primary arrays/fields, still check remaining only if none found yet
+    if (collected.length > 0 && src === reader.assignedRoutes) {
+      break;
+    }
+  }
+
+  return collected;
+}
+
+/**
+ * Checks if a meter reader account is deactivated, terminated, deleted, or inactive.
  * When mobile detects any deactivated account, its assigned routes are automatically freed.
  */
 export function isReaderAccountDeactivated(r: any): boolean {
   if (!r) return true;
   const status = String(r.status || '').trim().toLowerCase();
   const empStatus = String(r.employmentStatus || '').trim().toLowerCase();
-  const isTerminatedFlag = Boolean(r.isTerminated || r.isDeactivated);
+  const isTerminatedFlag = Boolean(r.isTerminated || r.isDeactivated || r.isDeleted || r.deleted);
 
   if (isTerminatedFlag) return true;
 
@@ -63,6 +127,11 @@ export function isReaderAccountDeactivated(r: any): boolean {
     'revoked',
     'disabled',
     'locked',
+    'deleted',
+    'removed',
+    'archived',
+    'pending',
+    'unconfirmed',
   ]);
 
   if (DEACTIVATED_STATUSES.has(status) || DEACTIVATED_STATUSES.has(empStatus)) {
@@ -115,7 +184,7 @@ export function calculateLocationOccupancies(
 
     // Find if any active reader is assigned to this location
     const occupyingReader = activeReaders.find((reader) => {
-      const routes = reader.assignedRoutes || ((reader as any).zone ? [(reader as any).zone] : []);
+      const routes = extractReaderRoutes(reader);
       return routes.some((rt) => normalizeLocationName(rt) === normBarangay);
     });
 

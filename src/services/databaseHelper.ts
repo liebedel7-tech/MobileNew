@@ -2,7 +2,7 @@ import { Consumer, MeterReading, AuditLog, AppConfig, StaffUser, ReaderAccount, 
 import { universalApiFetch, getApiEndpoint } from './apiConfig';
 import { INITIAL_CONSUMERS as FULL_SEED_CONSUMERS, INITIAL_READERS } from '../data/seedData';
 import { SEED_HISTORICAL_READINGS } from '../data/seedReadings';
-import { isConsumerInAssignedAreas, isValidatedForFieldReading, parseReadingTimestamp } from '../constants/routes';
+import { isConsumerInAssignedAreas, isValidatedForFieldReading, parseReadingTimestamp, extractReaderRoutes } from '../constants/routes';
 
 const DB_NAME = 'WDT_MeterReader_DB_v2';
 const DB_VERSION = 2;
@@ -1144,7 +1144,13 @@ export class DatabaseHelper {
         if (!sr) continue;
         const key = (sr.username || sr.id || '').toLowerCase();
         if (key) {
-          map.set(key, { ...sr, mobileSynced: true } as any);
+          const normalizedRoutes = extractReaderRoutes(sr);
+          map.set(key, {
+            ...sr,
+            assignedRoutes: normalizedRoutes,
+            zone: normalizedRoutes.join(', '),
+            mobileSynced: true,
+          } as any);
         }
       }
       for (const pr of pendingOffline) {

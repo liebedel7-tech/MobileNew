@@ -322,7 +322,13 @@ const getGeminiClient = () => {
 
 import { INITIAL_CONSUMERS as DEFAULT_SEED_CONSUMERS, INITIAL_READERS } from './src/data/seedData';
 import { SEED_HISTORICAL_READINGS } from './src/data/seedReadings';
-import { isConsumerInAssignedAreas, isValidatedForFieldReading, parseReadingTimestamp } from './src/constants/routes';
+import {
+  isConsumerInAssignedAreas,
+  isValidatedForFieldReading,
+  parseReadingTimestamp,
+  extractReaderRoutes,
+  isReaderAccountDeactivated,
+} from './src/constants/routes';
 
 // Initial Seed Consumers for Tagoloan Water District (WDT), Misamis Oriental
 // Includes active verified consumers plus pending applicants awaiting Administrator ID issuance
@@ -464,14 +470,16 @@ function getReaderStore(req?: any): any[] {
   return isTestSuiteRequest(req) ? TEST_READERS : REGISTERED_READERS;
 }
 
+function isDeletedReaderRecord(r: any): boolean {
+  if (!r) return true;
+  if (r.isDeleted || r.deleted || r.isArchived || r.archived) return true;
+  const st = String(r.status || r.employmentStatus || '').toLowerCase().trim();
+  return st === 'deleted' || st === 'removed' || st === 'archived';
+}
+
 function normalizeCentralReader(r: any): any {
-  const routes = Array.isArray(r.assignedRoutes) && r.assignedRoutes.length > 0
-    ? r.assignedRoutes.map((x: any) => String(x).trim()).filter(Boolean)
-    : (typeof r.zone === 'string' && r.zone.trim()
-        ? r.zone.split(',').map((s: string) => s.trim()).filter(Boolean)
-        : []);
-  const rawStatus = String(r.status || r.employmentStatus || 'active').toLowerCase().trim();
-  const isDeactivated = ['terminated', 'inactive', 'deactivated', 'rejected', 'suspended', 'revoked', 'disabled', 'locked'].includes(rawStatus);
+  const routes = extractReaderRoutes(r);
+  const isDeactivated = isReaderAccountDeactivated(r);
   const status = isDeactivated ? 'terminated' : 'active';
   return {
     ...r,
@@ -481,7 +489,7 @@ function normalizeCentralReader(r: any): any {
     name: r.name || r.username || 'Meter Reader',
     role: r.role || 'Meter Reader I',
     assignedRoutes: isDeactivated ? [] : routes,
-    zone: isDeactivated ? '' : (r.zone || routes.join(', ')),
+    zone: isDeactivated ? '' : routes.join(', '),
     status,
     employmentStatus: status,
     mobileSynced: true,
@@ -543,7 +551,9 @@ async function syncReadersFromCentral(force = false): Promise<boolean> {
         return false;
       }
 
-      const normalizedCentral = rawList.map(normalizeCentralReader);
+      const normalizedCentral = rawList
+        .filter((r: any) => !isDeletedReaderRecord(r))
+        .map(normalizeCentralReader);
 
       // Preserve any locally cached PIN if Central omits pin, and keep unsynced offline registrations until flushed
       const existingByKey = new Map<string, any>();
@@ -712,7 +722,7 @@ async function syncReadingsFromCentral(force = false): Promise<boolean> {
 function findOccupyingReader(locationName: string, excludeId?: string, store: any[] = REGISTERED_READERS) {
   const norm = normalizeLoc(locationName);
   return store.find(r => {
-    if (r.status !== 'active') return false;
+    if (isReaderAccountDeactivated(r) || isDeletedReaderRecord(r)) return false;
     const rId = (r.id || '').toLowerCase();
     const rUname = (r.username || '').toLowerCase();
     const rEmp = (r.employeeId || '').toLowerCase();
@@ -720,7 +730,7 @@ function findOccupyingReader(locationName: string, excludeId?: string, store: an
     if (targetEx && (rId === targetEx || rUname === targetEx || rEmp === targetEx)) {
       return false;
     }
-    const routes = r.assignedRoutes || [];
+    const routes = extractReaderRoutes(r);
     return routes.some((rt: string) => normalizeLoc(rt) === norm);
   });
 }
@@ -1250,9 +1260,8 @@ app.all(['/api/readers/register', '/api/readers/sync', '/api/readers/batch-sync'
       });
     }
 
-    const routes = Array.isArray(assignedRoutes) && assignedRoutes.length > 0 
-      ? assignedRoutes 
-      : (body.zone ? [body.zone] : ['Poblacion']);
+    const parsedRequested = extractReaderRoutes(body);
+    const routes = parsedRequested.length > 0 ? parsedRequested : ['Poblacion'];
 
     // Validate that none of the requested routes are already occupied by another active reader
     const occupiedConflicts: Array<{ route: string; occupiedBy: string }> = [];
@@ -1266,7 +1275,7 @@ app.all(['/api/readers/register', '/api/readers/sync', '/api/readers/batch-sync'
       }
     }
 
-    if (occupiedConflicts.length > 0 && !body.allowOverride && !body.overrideOccupancy) {
+    if (occupiedConflicts.length > 0 && !(isTestMode && (body.allowOverride || body.overrideOccupancy))) {
       const conflictMsg = occupiedConflicts.map(c => `'${c.route}' (assigned to ${c.occupiedBy})`).join(', ');
       return res.status(400).json({
         success: false,
@@ -1398,11 +1407,14 @@ app.post(['/api/readers/reconcile', '/readers/reconcile'], (req, res) => {
       return res.status(400).json({ success: false, message: 'readers array is required' });
     }
 
-    const normalized = rawList.map(normalizeCentralReader).map((cr: any) => ({
-      ...cr,
-      pin: cr.pin || '1234',
-      pendingCentralSync: false,
-    }));
+    const normalized = rawList
+      .filter((r: any) => !isDeletedReaderRecord(r))
+      .map(normalizeCentralReader)
+      .map((cr: any) => ({
+        ...cr,
+        pin: cr.pin || '1234',
+        pendingCentralSync: false,
+      }));
 
     store.splice(0, store.length, ...normalized);
     if (!isTestMode) {
@@ -1495,8 +1507,8 @@ app.get(['/api/readers', '/api/staff', '/readers', '/staff'], async (req, res) =
   }
 });
 
-// Admin updates staff / reader status and routes
-app.patch(['/api/staff/:id/status', '/api/readers/:id/status'], async (req, res) => {
+// Admin updates staff / reader status and routes (supports both /status and direct PATCH /:id)
+app.patch(['/api/staff/:id/status', '/api/readers/:id/status', '/api/staff/:id', '/api/readers/:id'], async (req, res) => {
   const isTestMode = isTestSuiteRequest(req);
   const store = getReaderStore(req);
   if (!isTestMode) {
@@ -1504,7 +1516,7 @@ app.patch(['/api/staff/:id/status', '/api/readers/:id/status'], async (req, res)
   }
 
   const { id } = req.params;
-  const { status, assignedRoutes, approvedBy } = req.body;
+  const { status, employmentStatus, assignedRoutes, approvedBy } = req.body || {};
 
   const reader = store.find(
     r => r.id.toLowerCase() === id.toLowerCase() || 
@@ -1516,9 +1528,11 @@ app.patch(['/api/staff/:id/status', '/api/readers/:id/status'], async (req, res)
     return res.status(404).json({ success: false, message: 'Staff / Reader not found' });
   }
 
-  if (Array.isArray(assignedRoutes) && assignedRoutes.length > 0) {
+  const incomingRoutes = extractReaderRoutes(req.body || {});
+  if (incomingRoutes.length > 0 || Array.isArray(assignedRoutes)) {
+    const targetRoutes = incomingRoutes;
     const occupiedConflicts: Array<{ route: string; occupiedBy: string }> = [];
-    for (const rt of assignedRoutes) {
+    for (const rt of targetRoutes) {
       const occupying = findOccupyingReader(rt, reader.id || reader.employeeId || reader.username, store);
       if (occupying) {
         occupiedConflicts.push({ route: rt, occupiedBy: occupying.name });
@@ -1534,23 +1548,26 @@ app.patch(['/api/staff/:id/status', '/api/readers/:id/status'], async (req, res)
       });
     }
 
-    reader.assignedRoutes = assignedRoutes;
+    reader.assignedRoutes = targetRoutes;
+    reader.zone = targetRoutes.join(', ');
   }
 
-  if (status) {
-    reader.status = status;
-    (reader as any).employmentStatus = status;
-    if (status === 'terminated' || status === 'inactive' || status === 'deactivated' || status === 'rejected') {
+  const nextStatus = status || employmentStatus;
+  if (nextStatus) {
+    reader.status = nextStatus;
+    (reader as any).employmentStatus = nextStatus;
+    if (isReaderAccountDeactivated(reader)) {
       (reader as any).previousAssignedRoutes = reader.assignedRoutes || [];
       reader.assignedRoutes = [];
+      reader.zone = '';
     }
   }
-  if (status === 'active') {
+  if (nextStatus === 'active') {
     reader.approvedAt = new Date().toISOString();
     reader.approvedBy = approvedBy || 'Admin Supervisor';
   }
 
-  broadcastWebSocketEvent(status === 'active' ? 'READER_APPROVED_ACTIVE' : 'READER_STATUS_CHANGED', {
+  broadcastWebSocketEvent(nextStatus === 'active' ? 'READER_APPROVED_ACTIVE' : 'READER_STATUS_CHANGED', {
     readerId: reader.id,
     name: reader.name,
     status: reader.status,
@@ -1563,6 +1580,54 @@ app.patch(['/api/staff/:id/status', '/api/readers/:id/status'], async (req, res)
     message: `Reader ${reader.name} status updated to ${reader.status}.`,
     reader,
     staff: reader,
+  });
+});
+
+// Admin permanently deletes / removes a reader account and frees their coverage areas
+app.delete(['/api/readers/:id', '/api/staff/:id'], async (req, res) => {
+  const isTestMode = isTestSuiteRequest(req);
+  const store = getReaderStore(req);
+  if (!isTestMode) {
+    await syncReadersFromCentral(false);
+  }
+
+  const { id } = req.params;
+  const idx = store.findIndex(
+    r => r.id.toLowerCase() === id.toLowerCase() ||
+         r.username.toLowerCase() === id.toLowerCase() ||
+         (r.employeeId && r.employeeId.toLowerCase() === id.toLowerCase())
+  );
+
+  if (idx < 0) {
+    return res.status(404).json({ success: false, message: 'Staff / Reader not found' });
+  }
+
+  const [removed] = store.splice(idx, 1);
+  const freedRoutes = extractReaderRoutes(removed);
+
+  const termPayload = {
+    readerId: removed.id,
+    id: removed.id,
+    employeeId: removed.employeeId,
+    username: removed.username,
+    name: removed.name,
+    status: 'deleted',
+    employmentStatus: 'deleted',
+    assignedRoutes: [],
+    freedRoutes,
+    timestamp: new Date().toISOString(),
+  };
+
+  broadcastWebSocketEvent('READER_ACCOUNT_TERMINATED', termPayload);
+  broadcastWebSocketEvent('READER_TERMINATED', termPayload);
+  broadcastWebSocketEvent('staff:terminated', termPayload);
+  broadcastWebSocketEvent('READER_STATUS_CHANGED', termPayload);
+
+  res.json({
+    success: true,
+    message: `Reader ${removed.name} deleted and areas [${freedRoutes.join(', ')}] freed.`,
+    freedRoutes,
+    reader: removed,
   });
 });
 

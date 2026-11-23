@@ -840,21 +840,35 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       <span className="text-sky-300 font-bold">{regSelectedRoutes.length} Selected</span>
                     </span>
                   </div>
-                  {availableLocations.length > 0 && (
+                  <div className="flex items-center gap-3">
                     <button
                       type="button"
                       onClick={() => {
-                        if (regSelectedRoutes.length === availableLocations.length) {
-                          setRegSelectedRoutes([availableLocations[0]]);
-                        } else {
-                          setRegSelectedRoutes([...availableLocations]);
-                        }
+                        setIsLoadingLocations(true);
+                        loadReadersAndOccupancy(true);
                       }}
-                      className="text-xs text-sky-400 hover:text-sky-300 underline cursor-pointer"
+                      className="text-xs text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer"
+                      title="Refresh live area occupancy from Central System"
                     >
-                      {regSelectedRoutes.length === availableLocations.length ? 'Pick Single' : 'Select All Available'}
+                      <RefreshCw className={`w-3 h-3 ${isLoadingLocations ? 'animate-spin text-sky-400' : ''}`} />
+                      <span>Refresh</span>
                     </button>
-                  )}
+                    {availableLocations.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (regSelectedRoutes.length === availableLocations.length) {
+                            setRegSelectedRoutes([availableLocations[0]]);
+                          } else {
+                            setRegSelectedRoutes([...availableLocations]);
+                          }
+                        }}
+                        className="text-xs text-sky-400 hover:text-sky-300 underline cursor-pointer"
+                      >
+                        {regSelectedRoutes.length === availableLocations.length ? 'Pick Single' : 'Select All Available'}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {isLoadingLocations ? (
