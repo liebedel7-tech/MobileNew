@@ -257,6 +257,23 @@ if (!process.env.VERCEL) {
             broadcastWebSocketEvent('MODULE_NAVIGATION_BROADCAST', parsed.payload);
           } else if (parsed.type === 'PROCESS_EVENT') {
             broadcastWebSocketEvent('PROCESS_TELEMETRY_UPDATE', parsed.payload);
+          } else if (
+            parsed.type &&
+            (parsed.type.startsWith('READER_') ||
+              parsed.type.startsWith('staff:') ||
+              parsed.type === 'READING_APPROVED' ||
+              parsed.type === 'READING_REJECTED' ||
+              parsed.type.startsWith('CONSUMER_') ||
+              parsed.type.startsWith('METER_'))
+          ) {
+            if (parsed.type.startsWith('READER_') || parsed.type.startsWith('staff:')) {
+              syncReadersFromCentral(true).catch(() => {});
+            } else if (parsed.type.startsWith('READING_')) {
+              syncReadingsFromCentral(true).catch(() => {});
+            } else if (parsed.type.startsWith('CONSUMER_') || parsed.type.startsWith('METER_')) {
+              syncConsumersFromCentral(true).catch(() => {});
+            }
+            broadcastWebSocketEvent(parsed.type, parsed.payload);
           }
         } catch (msgErr) {
           console.warn('[WS] Malformed message received:', msgErr);
@@ -416,6 +433,18 @@ function getCentralApiUrl(): string {
     DEFAULT_CENTRAL_API_URL
   ).trim().replace(/\/+$/, '').replace(/\/api$/, '');
   return raw;
+}
+
+function getCentralWsUrl(): string {
+  const explicit = (process.env.CENTRAL_WS_URL || process.env.VITE_CENTRAL_WS_URL || '').trim();
+  if (explicit) return explicit;
+  try {
+    const parsed = new URL(getCentralApiUrl());
+    const proto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${proto}//${parsed.host}/ws`;
+  } catch {
+    return 'wss://twd-6pqd.onrender.com/ws';
+  }
 }
 
 function isCentralSyncDisabled(): boolean {
@@ -696,6 +725,90 @@ function findOccupyingReader(locationName: string, excludeId?: string, store: an
   });
 }
 
+let centralWsSocket: WsClient | null = null;
+let centralWsConnected = false;
+let centralWsReconnectTimer: NodeJS.Timeout | null = null;
+let centralWsPingTimer: NodeJS.Timeout | null = null;
+let centralWsAttempts = 0;
+
+function connectCentralWebSocket() {
+  if (isCentralSyncDisabled() || process.env.VERCEL) return;
+  const wsUrl = getCentralWsUrl();
+  if (!wsUrl) return;
+
+  if (centralWsSocket && (centralWsSocket.readyState === WsClient.OPEN || centralWsSocket.readyState === WsClient.CONNECTING)) {
+    return;
+  }
+
+  try {
+    const ws = new WsClient(wsUrl);
+    centralWsSocket = ws;
+
+    ws.on('open', () => {
+      centralWsConnected = true;
+      centralWsAttempts = 0;
+      console.log(`[Central WS Bridge] Connected to ${wsUrl}`);
+      try {
+        ws.send(JSON.stringify({ type: 'PING', payload: { client: 'mobile-terminal', url: process.env.MOBILE_TERMINAL_URL || 'https://meterreader.onrender.com' } }));
+      } catch {
+        // ignore
+      }
+      if (centralWsPingTimer) clearInterval(centralWsPingTimer);
+      centralWsPingTimer = setInterval(() => {
+        if (centralWsSocket && centralWsSocket.readyState === WsClient.OPEN) {
+          try {
+            centralWsSocket.send(JSON.stringify({ type: 'PING', payload: { ts: Date.now() } }));
+          } catch {
+            // ignore
+          }
+        }
+      }, 25000);
+    });
+
+    ws.on('message', (raw: any) => {
+      try {
+        const parsed = JSON.parse(raw.toString());
+        const evType = String(parsed?.type || '');
+        if (!evType || evType === 'PONG' || evType === 'SERVER_HEARTBEAT' || evType === 'CONNECTION_ESTABLISHED') {
+          return;
+        }
+        if (evType.startsWith('READER_') || evType.startsWith('staff:')) {
+          syncReadersFromCentral(true).catch(() => {});
+        } else if (evType.startsWith('READING_')) {
+          syncReadingsFromCentral(true).catch(() => {});
+        } else if (evType.startsWith('CONSUMER_') || evType.startsWith('METER_')) {
+          syncConsumersFromCentral(true).catch(() => {});
+        }
+        broadcastWebSocketEvent(evType, parsed.payload);
+      } catch {
+        // ignore malformed bridge message
+      }
+    });
+
+    const scheduleCentralReconnect = () => {
+      centralWsConnected = false;
+      if (centralWsPingTimer) {
+        clearInterval(centralWsPingTimer);
+        centralWsPingTimer = null;
+      }
+      if (centralWsReconnectTimer) return;
+      centralWsAttempts++;
+      const delay = Math.min(30000, 3000 * Math.pow(1.5, Math.min(centralWsAttempts, 6)));
+      centralWsReconnectTimer = setTimeout(() => {
+        centralWsReconnectTimer = null;
+        connectCentralWebSocket();
+      }, delay);
+    };
+
+    ws.on('close', scheduleCentralReconnect);
+    ws.on('error', () => {
+      // close handler will schedule reconnect
+    });
+  } catch {
+    centralWsConnected = false;
+  }
+}
+
 // API Routes
 app.get(['/api/health', '/health'], (req, res) => {
   try {
@@ -717,6 +830,8 @@ app.get(['/api/health', '/health'], (req, res) => {
       activeReaders: REGISTERED_READERS.filter(r => r.status === 'active').length,
       terminatedReaders: REGISTERED_READERS.filter(r => r.status === 'terminated').length,
       centralReadersHealthy,
+      centralWsConnected,
+      centralWsUrl: getCentralWsUrl(),
       wsActiveConnections: activeClients.size,
       mobileTerminalUrl: process.env.MOBILE_TERMINAL_URL || process.env.VITE_MOBILE_TERMINAL_URL || 'https://meterreader.onrender.com',
       centralApiUrl: getCentralApiUrl(),
@@ -3289,12 +3404,13 @@ async function startServer() {
   if (server) {
     server.listen(PORT, '0.0.0.0', () => {
       console.log(`Tagoloan Water District Meter Reader Server & WebSocket running on port ${PORT}`);
-      // Warm Central System sync cache immediately in background
+      // Warm Central System sync cache immediately in background & open Central WS bridge
       Promise.all([
         syncReadersFromCentral(true),
         syncConsumersFromCentral(true),
         syncReadingsFromCentral(true),
       ]).catch(() => {});
+      connectCentralWebSocket();
     });
   }
 }

@@ -15,3 +15,7 @@ services:
         value: https://twd-6pqd.onrender.com
       - key: VITE_CENTRAL_API_URL
         value: https://twd-6pqd.onrender.com
+      - key: CENTRAL_WS_URL
+        value: wss://twd-6pqd.onrender.com/ws
+      - key: VITE_CENTRAL_WS_URL
+        value: wss://twd-6pqd.onrender.com/ws
