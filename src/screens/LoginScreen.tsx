@@ -549,14 +549,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <OfficialLogo size={authMode === 'REGISTER' ? 'md' : 'xl'} />
           </div>
 
-          <p className="text-[11px] font-semibold tracking-wider text-sky-300/90 uppercase mb-1">
+          <p className="text-xs font-semibold tracking-[0.06em] text-sky-300 uppercase mb-1">
             {APP_OFFICIAL_BADGE}
           </p>
 
-          <h1 className={`${authMode === 'REGISTER' ? 'text-lg sm:text-xl' : 'text-xl sm:text-2xl'} font-extrabold tracking-tight text-white drop-shadow-sm`}>
+          <h1 className={`${authMode === 'REGISTER' ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-[26px]'} font-bold tracking-[0.005em] leading-tight text-white drop-shadow-sm`}>
             {APP_OFFICIAL_TITLE}
           </h1>
-          <p className="text-xs text-slate-300/90 font-medium mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-200 font-medium mt-1">
             Field Meter Reader Mobile Terminal
           </p>
         </div>
@@ -592,13 +592,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               setShowRegPin(false);
               setError(null);
             }}
-            className={`flex-1 py-2 text-xs font-semibold rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`flex-1 py-2.5 text-sm font-semibold rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
               authMode === 'LOGIN'
                 ? 'bg-sky-500 text-slate-950 shadow-sm'
                 : 'text-slate-200 hover:text-white'
             }`}
           >
-            <ShieldCheck className="w-3.5 h-3.5" />
+            <ShieldCheck className="w-4 h-4" />
             <span>Sign In</span>
           </button>
 
@@ -610,13 +610,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               setShowRegPin(false);
               setError(null);
             }}
-            className={`flex-1 py-2 text-xs font-semibold rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`flex-1 py-2.5 text-sm font-semibold rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
               authMode === 'REGISTER'
                 ? 'bg-sky-500 text-slate-950 shadow-sm'
                 : 'text-slate-200 hover:text-white'
             }`}
           >
-            <UserPlus className="w-3.5 h-3.5" />
+            <UserPlus className="w-4 h-4" />
             <span>Register</span>
           </button>
         </div>
@@ -710,7 +710,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold py-3 rounded-xl shadow-lg shadow-sky-500/20 flex items-center justify-center gap-2 text-sm uppercase tracking-wider transition cursor-pointer disabled:opacity-50 active:scale-[0.99]"
+                className="w-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold py-3.5 rounded-xl shadow-lg shadow-sky-500/20 flex items-center justify-center gap-2 text-sm tracking-[0.02em] transition cursor-pointer disabled:opacity-50 active:scale-[0.99]"
               >
                 {loading && <RefreshCw className="w-4 h-4 animate-spin" />}
                 <span>{loading ? 'Signing in...' : 'Sign In'}</span>
@@ -726,7 +726,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <UserPlus className="w-4 h-4 text-sky-400" />
-                <h2 className="text-sm font-bold text-white tracking-wide">
+                <h2 className="text-base font-bold text-white tracking-[0.01em]">
                   Create Reader Account
                 </h2>
               </div>
@@ -736,11 +736,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
 
             {/* Instant Terminal Availability Note */}
-            <div className="py-1 text-xs text-slate-200 flex items-start gap-2.5">
+            <div className="py-1 text-xs sm:text-sm text-slate-200 flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <div>
                 <span className="font-semibold block text-white">Immediate Field Access</span>
-                <p className="text-xs text-slate-300/85 mt-0.5">
+                <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
                   Your mobile reader terminal activates immediately with your selected barangay assignment.
                 </p>
               </div>
@@ -947,7 +947,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <button
                 type="submit"
                 disabled={isRegistering || availableLocations.length === 0 || regSelectedRoutes.length === 0}
-                className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 text-sm uppercase tracking-wider transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.99] mt-2"
+                className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3.5 rounded-xl shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 text-sm tracking-[0.02em] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.99] mt-2"
               >
                 <span>{isRegistering ? 'Registering Account...' : 'Register & Launch Terminal'}</span>
                 <BadgeCheck className="w-4 h-4" />

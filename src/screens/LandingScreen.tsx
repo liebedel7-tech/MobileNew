@@ -74,11 +74,11 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
           <div className="flex flex-col items-center text-center pt-6 space-y-3">
             <OfficialLogo size="2xl" />
 
-            <div className="space-y-1">
-              <p className="text-[11px] font-semibold tracking-wider text-sky-300/90 uppercase">
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold tracking-[0.06em] text-sky-300 uppercase">
                 {APP_OFFICIAL_BADGE}
               </p>
-              <h2 className="text-2xl font-extrabold tracking-tight text-white drop-shadow-sm">
+              <h2 className="text-2xl sm:text-[26px] font-bold tracking-[0.005em] leading-tight text-white drop-shadow-sm">
                 {APP_OFFICIAL_TITLE}
               </h2>
             </div>
@@ -88,10 +88,10 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
           {!user ? (
             <div className="space-y-4">
               <div className="text-center space-y-1">
-                <h3 className="text-sm font-bold text-white tracking-wide">
+                <h3 className="text-base font-bold text-white tracking-[0.01em]">
                   Meter Reader Authentication
                 </h3>
-                <p className="text-xs text-slate-300/85">
+                <p className="text-xs sm:text-sm text-slate-200">
                   Authorized Field Meter Readers Only
                 </p>
               </div>
@@ -101,7 +101,7 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenLogin('LOGIN')}
-                  className="py-3.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs uppercase tracking-wider shadow-lg shadow-sky-500/20 flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer"
+                  className="py-3.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm tracking-[0.01em] shadow-lg shadow-sky-500/20 flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer"
                 >
                   <LogIn className="w-4 h-4 text-slate-950" />
                   <span>Sign In</span>
@@ -110,7 +110,7 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenLogin('REGISTER')}
-                  className="py-3.5 px-4 rounded-xl bg-white/12 hover:bg-white/20 backdrop-blur-md text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer"
+                  className="py-3.5 px-4 rounded-xl bg-white/12 hover:bg-white/20 backdrop-blur-md text-white font-bold text-sm tracking-[0.01em] flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer"
                 >
                   <UserPlus className="w-4 h-4 text-sky-300" />
                   <span>Register</span>
@@ -122,14 +122,14 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
                 <button
                   type="button"
                   onClick={onOpenApkModal}
-                  className="w-full py-3 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] backdrop-blur-md text-slate-100 hover:text-white text-xs font-semibold flex items-center justify-between transition group cursor-pointer"
+                  className="w-full py-3 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] backdrop-blur-md text-slate-100 hover:text-white text-xs sm:text-sm font-semibold flex items-center justify-between transition group cursor-pointer"
                 >
                   <div className="flex items-center gap-2">
-                    <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Install / Download Mobile App</span>
+                    <Smartphone className="w-4 h-4 text-emerald-400" />
+                    <span>Install Mobile App</span>
                   </div>
-                  <div className="flex items-center gap-1 text-[11px] text-emerald-300 font-mono">
-                    <Download className="w-3 h-3 group-hover:translate-y-0.5 transition-transform" />
+                  <div className="flex items-center gap-1 text-xs text-emerald-300 font-mono">
+                    <Download className="w-3.5 h-3.5 group-hover:translate-y-0.5 transition-transform" />
                     <span>APK / PWA</span>
                   </div>
                 </button>
@@ -146,12 +146,12 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
                 </div>
                 <div>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-bold text-white">{user.name}</span>
-                    <span className="text-[9px] font-mono text-emerald-400 bg-emerald-950 px-1.5 py-0.2 rounded border border-emerald-800">
-                      ONLINE
+                    <span className="text-sm font-bold text-white">{user.name}</span>
+                    <span className="text-xs font-medium text-emerald-300">
+                      · Online
                     </span>
                   </div>
-                  <p className="text-[10px] text-slate-400 font-mono">
+                  <p className="text-xs text-slate-300 font-mono">
                     {user.role} • {user.zone}
                   </p>
                 </div>
@@ -160,7 +160,7 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('dashboard')}
-                className="px-3 py-1.5 bg-sky-500 hover:bg-sky-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1 shadow-sm"
+                className="px-3.5 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-1 shadow-sm cursor-pointer"
               >
                 <span>Terminal</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -170,21 +170,21 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
             {/* Quick System Specs Bar */}
             <div className="grid grid-cols-3 gap-2">
               <div className="bg-slate-900/90 p-2.5 rounded-xl border border-slate-800 text-center">
-                <span className="text-[9px] text-slate-400 font-mono uppercase block">Territory</span>
-                <span className="text-xs font-bold text-white">12 Zones</span>
-                <span className="text-[9px] text-slate-500 block">Poblacion</span>
+                <span className="text-xs text-slate-300 font-medium block">Territory</span>
+                <span className="text-sm font-bold text-white">12 Zones</span>
+                <span className="text-xs text-slate-400 block">Poblacion</span>
               </div>
 
               <div className="bg-slate-900/90 p-2.5 rounded-xl border border-slate-800 text-center">
-                <span className="text-[9px] text-slate-400 font-mono uppercase block">Storage</span>
-                <span className="text-xs font-bold text-emerald-400">100% Offline</span>
-                <span className="text-[9px] text-slate-500 block">SQLite / DB</span>
+                <span className="text-xs text-slate-300 font-medium block">Storage</span>
+                <span className="text-sm font-bold text-emerald-400">Offline Ready</span>
+                <span className="text-xs text-slate-400 block">Local Cache</span>
               </div>
 
               <div className="bg-slate-900/90 p-2.5 rounded-xl border border-slate-800 text-center">
-                <span className="text-[9px] text-slate-400 font-mono uppercase block">Live Sync</span>
-                <span className="text-xs font-bold text-sky-400">WebSocket</span>
-                <span className="text-[9px] text-slate-500 block">{wsStats.latencyMs}ms</span>
+                <span className="text-xs text-slate-300 font-medium block">Live Sync</span>
+                <span className="text-sm font-bold text-sky-400">WebSocket</span>
+                <span className="text-xs text-slate-400 font-mono block">{wsStats.latencyMs}ms</span>
               </div>
             </div>
 
@@ -193,159 +193,154 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
               <div className="flex items-center justify-between px-1">
                 <div className="flex items-center gap-1.5">
                   <Unlock className="w-3.5 h-3.5 text-emerald-400" />
-                  <h2 className="text-[11px] font-mono text-emerald-400 tracking-wider uppercase font-bold">
+                  <h2 className="text-sm font-bold text-emerald-300 tracking-[0.01em]">
                     Field Terminal Modules
                   </h2>
                 </div>
-                <span className="text-[10px] text-slate-400 font-mono">Ready</span>
+                <span className="text-xs text-slate-300 font-medium">Ready</span>
               </div>
 
               {/* Module 1: Optical Odometer Camera */}
               <div 
                 onClick={() => handleModuleClick('scan_meter')}
-                className="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-sky-500/50 transition cursor-pointer flex items-center justify-between group active:scale-[0.99]"
+                className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-sky-500/50 transition cursor-pointer flex items-center justify-between group active:scale-[0.99]"
               >
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-400 flex items-center justify-center shrink-0">
                     <Camera className="w-4 h-4" />
                   </div>
                   <div className="text-left">
-                    <h3 className="text-xs font-bold text-white group-hover:text-sky-300 transition">
+                    <h3 className="text-sm font-bold text-white group-hover:text-sky-300 transition">
                       Optical Odometer Scanner
                     </h3>
-                    <p className="text-[10px] text-slate-400">
+                    <p className="text-xs text-slate-300">
                       Multi-ROI dial detection & 5-digit capture
                     </p>
                   </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-sky-400 group-hover:translate-x-0.5 transition" />
+                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-sky-400 group-hover:translate-x-0.5 transition" />
               </div>
 
               {/* Module 2: Zone Consumer Roster */}
               <div 
                 onClick={() => handleModuleClick('consumers')}
-                className="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-emerald-500/50 transition cursor-pointer flex items-center justify-between group active:scale-[0.99]"
+                className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-emerald-500/50 transition cursor-pointer flex items-center justify-between group active:scale-[0.99]"
               >
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
                     <Users className="w-4 h-4" />
                   </div>
                   <div className="text-left">
-                    <h3 className="text-xs font-bold text-white group-hover:text-emerald-300 transition">
+                    <h3 className="text-sm font-bold text-white group-hover:text-emerald-300 transition">
                       Zone Consumer Directory
                     </h3>
-                    <p className="text-[10px] text-slate-400">
-                      12-zone route walking sequence & GPS tags
+                    <p className="text-xs text-slate-300">
+                      Route walking sequence & GPS tags
                     </p>
                   </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-emerald-400 group-hover:translate-x-0.5 transition" />
+                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-400 group-hover:translate-x-0.5 transition" />
               </div>
 
               {/* Module 3: Manual Reading Entry */}
               <div 
                 onClick={() => handleModuleClick('reading_entry')}
-                className="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-amber-500/50 transition cursor-pointer flex items-center justify-between group active:scale-[0.99]"
+                className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-amber-500/50 transition cursor-pointer flex items-center justify-between group active:scale-[0.99]"
               >
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
                     <FileText className="w-4 h-4" />
                   </div>
                   <div className="text-left">
-                    <h3 className="text-xs font-bold text-white group-hover:text-amber-300 transition">
+                    <h3 className="text-sm font-bold text-white group-hover:text-amber-300 transition">
                       Manual Reading Entry
                     </h3>
-                    <p className="text-[10px] text-slate-400">
+                    <p className="text-xs text-slate-300">
                       Direct odometer index logging & field remarks
                     </p>
                   </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-amber-400 group-hover:translate-x-0.5 transition" />
+                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-amber-400 group-hover:translate-x-0.5 transition" />
               </div>
 
               {/* Module 4: Batch Sync Gateway */}
               <div 
                 onClick={() => handleModuleClick('batch_submission')}
-                className="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-purple-500/50 transition cursor-pointer flex items-center justify-between group active:scale-[0.99]"
+                className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-purple-500/50 transition cursor-pointer flex items-center justify-between group active:scale-[0.99]"
               >
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-purple-500/10 border border-purple-500/30 text-purple-400 flex items-center justify-center shrink-0">
                     <CloudUpload className="w-4 h-4" />
                   </div>
                   <div className="text-left">
-                    <h3 className="text-xs font-bold text-white group-hover:text-purple-300 transition">
+                    <h3 className="text-sm font-bold text-white group-hover:text-purple-300 transition">
                       Central Batch Sync Gateway
                     </h3>
-                    <p className="text-[10px] text-slate-400">
+                    <p className="text-xs text-slate-300">
                       WebSocket offline batch ledger synchronization
                     </p>
                   </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-purple-400 group-hover:translate-x-0.5 transition" />
+                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-purple-400 group-hover:translate-x-0.5 transition" />
               </div>
 
               {/* Module 5: Reading Logs & Submittal History */}
               <div 
                 onClick={() => handleModuleClick('history')}
-                className="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-sky-500/50 transition cursor-pointer flex items-center justify-between group active:scale-[0.99]"
+                className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-sky-500/50 transition cursor-pointer flex items-center justify-between group active:scale-[0.99]"
               >
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-400 flex items-center justify-center shrink-0">
                     <History className="w-4 h-4" />
                   </div>
                   <div className="text-left">
-                    <h3 className="text-xs font-bold text-white group-hover:text-sky-300 transition">
+                    <h3 className="text-sm font-bold text-white group-hover:text-sky-300 transition">
                       Reading Logs &amp; History
                     </h3>
-                    <p className="text-[10px] text-slate-400">
+                    <p className="text-xs text-slate-300">
                       Audit history, bill summaries & sync records
                     </p>
                   </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-sky-400 group-hover:translate-x-0.5 transition" />
+                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-sky-400 group-hover:translate-x-0.5 transition" />
               </div>
 
               {/* Module 6: Security, Scale & Survival Architecture */}
               <div 
                 onClick={() => handleModuleClick('architecture_security')}
-                className="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-emerald-500/50 transition cursor-pointer flex items-center justify-between group active:scale-[0.99]"
+                className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-emerald-500/50 transition cursor-pointer flex items-center justify-between group active:scale-[0.99]"
               >
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
                     <Shield className="w-4 h-4" />
                   </div>
                   <div className="text-left">
-                    <div className="flex items-center gap-1.5">
-                      <h3 className="text-xs font-bold text-white group-hover:text-emerald-300 transition">
-                        Security, Scale &amp; Survival Ops
-                      </h3>
-                      <span className="px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 text-[9px] font-mono font-bold">
-                        Shield
-                      </span>
-                    </div>
-                    <p className="text-[10px] text-slate-400">
-                      RBAC, 10k bot flood mitigation, speed &amp; crash reboot
+                    <h3 className="text-sm font-bold text-white group-hover:text-emerald-300 transition">
+                      Security, Scale &amp; Survival Ops
+                    </h3>
+                    <p className="text-xs text-slate-300">
+                      RBAC, flood mitigation & automatic recovery
                     </p>
                   </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-emerald-400 group-hover:translate-x-0.5 transition" />
+                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-400 group-hover:translate-x-0.5 transition" />
               </div>
 
               {/* Module 7: Android APK & Diagnostics - Only shown if not yet installed */}
               {!isInstalled && (
                 <div 
                   onClick={onOpenApkModal}
-                  className="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-emerald-500/50 transition cursor-pointer flex items-center justify-between group active:scale-[0.99]"
+                  className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-emerald-500/50 transition cursor-pointer flex items-center justify-between group active:scale-[0.99]"
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
                       <Smartphone className="w-4 h-4" />
                     </div>
                     <div className="text-left">
-                      <h3 className="text-xs font-bold text-white group-hover:text-emerald-300 transition">
+                      <h3 className="text-sm font-bold text-white group-hover:text-emerald-300 transition">
                         Android APK / PWA Install
                       </h3>
-                      <p className="text-[10px] text-slate-400">
+                      <p className="text-xs text-slate-300">
                         Native Android WebAPK field deployment package
                       </p>
                     </div>
@@ -359,12 +354,12 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
 
         {/* Mobile Footer Information - Seamless */}
         <div className="pt-2 text-center space-y-1">
-          <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-300/85">
-            <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
+          <div className="flex items-center justify-center gap-1.5 text-xs text-slate-200">
+            <ShieldCheck className="w-4 h-4 text-sky-400" />
             <span>LWUA Accredited Water Utility Terminal</span>
           </div>
-          <p className="text-[10px] text-slate-400 font-mono">
-            Tagoloan Water District • Misamis Oriental, Philippines
+          <p className="text-xs text-slate-300">
+            Tagoloan Water District · Misamis Oriental, Philippines
           </p>
         </div>
         </div>

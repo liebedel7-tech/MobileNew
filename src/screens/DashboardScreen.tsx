@@ -128,12 +128,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         {/* Top Metadata & Gateway Link */}
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs text-slate-400 font-medium truncate">
+            <p className="text-xs sm:text-sm text-slate-300 font-medium truncate">
               {user?.name || 'Field Staff'}
-              <span className="mx-1.5 text-slate-600">·</span>
-              <span className="text-sky-400 font-mono font-semibold">{routeLabel}</span>
+              <span className="mx-1.5 text-slate-500">·</span>
+              <span className="text-sky-300 font-mono font-semibold">{routeLabel}</span>
             </p>
-            <h2 className="text-lg font-bold text-white tracking-tight mt-0.5">
+            <h2 className="text-xl font-bold text-white tracking-[0.005em] mt-0.5">
               Today&apos;s Field Shift
             </h2>
           </div>
@@ -194,11 +194,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           </div>
 
           <div className="min-w-0 flex-1 space-y-1">
-            <div className="text-2xl font-extrabold font-mono text-white tabular-nums leading-none">
+            <div className="text-2xl font-bold font-mono text-white tabular-nums leading-none">
               {readCount}
-              <span className="text-sm font-medium text-slate-400"> / {totalAssigned} meters</span>
+              <span className="text-sm font-sans font-medium text-slate-300"> / {totalAssigned} meters</span>
             </div>
-            <p className="text-xs text-slate-400 leading-snug">
+            <p className="text-xs sm:text-sm text-slate-300 leading-snug">
               {unreadCount === 0
                 ? 'All assigned route meters captured for this cycle.'
                 : `${unreadCount} meter${unreadCount === 1 ? '' : 's'} remaining on your route`}
@@ -289,13 +289,13 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       {/* 3. NEXT METERS UP ON ROUTE (Actionable Queue of Next 3 Unread Accounts) */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2 px-1">
-          <h3 className="text-sm font-bold text-white tracking-tight">
+          <h3 className="text-base font-bold text-white tracking-[0.005em]">
             Next on Route
           </h3>
           <button
             type="button"
             onClick={() => onNavigate('consumers')}
-            className="text-xs font-semibold text-sky-400 hover:text-sky-300 flex items-center gap-0.5 cursor-pointer py-1"
+            className="text-xs sm:text-sm font-semibold text-sky-300 hover:text-sky-200 flex items-center gap-0.5 cursor-pointer py-1"
           >
             <span>All {totalAssigned} Accounts</span>
             <ChevronRight className="w-4 h-4" />
@@ -305,8 +305,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         {nextMetersOnRoute.length === 0 ? (
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 text-center space-y-1">
             <CheckCircle2 className="w-6 h-6 text-emerald-400 mx-auto" />
-            <p className="text-sm font-semibold text-white">Route Shift Complete</p>
-            <p className="text-xs text-slate-400">
+            <p className="text-base font-semibold text-white">Route Shift Complete</p>
+            <p className="text-xs sm:text-sm text-slate-300">
               All verified meters on your route have been read.
             </p>
           </div>
@@ -321,16 +321,16 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 className="p-4 flex items-center justify-between gap-3 hover:bg-slate-800/40 transition cursor-pointer"
               >
                 <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-center gap-2 text-xs font-mono text-slate-400">
-                    <span className="text-sky-400 font-bold">{consumer.accountNumber}</span>
-                    <span aria-hidden="true">·</span>
+                  <div className="flex items-center gap-2 text-xs font-mono text-slate-300">
+                    <span className="text-sky-300 font-semibold">{consumer.accountNumber}</span>
+                    <span aria-hidden="true" className="text-slate-500">·</span>
                     <span>Seq #{consumer.sequenceNo}</span>
                   </div>
-                  <h4 className="text-sm font-bold text-white leading-snug truncate">
+                  <h4 className="text-base font-semibold text-white leading-snug truncate tracking-[0.005em]">
                     {consumer.name}
                   </h4>
-                  <div className="flex items-center gap-1.5 text-xs text-slate-400 min-w-0">
-                    <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <div className="flex items-center gap-1.5 text-xs text-slate-300 min-w-0">
+                    <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                     <span className="truncate">{consumer.address}</span>
                   </div>
                 </div>
@@ -341,7 +341,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     e.stopPropagation();
                     if (onStartReading) onStartReading(consumer);
                   }}
-                  className="min-h-[44px] px-3.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1 shrink-0 transition active:scale-95 cursor-pointer"
+                  className="min-h-[44px] px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold flex items-center gap-1 shrink-0 transition active:scale-95 cursor-pointer"
                 >
                   <span>Read</span>
                   <ChevronRight className="w-4 h-4" />
@@ -355,7 +355,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       {/* 4. RECENT SUBMISSIONS (Clean Latest 3 Readings) */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2 px-1">
-          <h3 className="text-sm font-bold text-white tracking-tight">
+          <h3 className="text-base font-bold text-white tracking-[0.005em]">
             Recent Readings
           </h3>
           <button
@@ -442,12 +442,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   {/* Top Row: Consumer Name & Metadata + Clean Unboxed Status */}
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1 space-y-0.5">
-                      <h4 className="text-[15px] font-semibold text-white leading-snug truncate">
+                      <h4 className="text-base font-semibold text-white leading-snug truncate tracking-[0.005em]">
                         {reading.consumerName}
                       </h4>
-                      <div className="flex items-center gap-1.5 text-xs text-slate-400">
-                        <span className="font-mono font-semibold text-sky-400">{reading.accountNumber}</span>
-                        <span aria-hidden="true" className="text-slate-600">·</span>
+                      <div className="flex items-center gap-1.5 text-xs text-slate-300">
+                        <span className="font-mono font-semibold text-sky-300">{reading.accountNumber}</span>
+                        <span aria-hidden="true" className="text-slate-500">·</span>
                         <span className="font-mono truncate">{reading.meterSerial}</span>
                       </div>
                     </div>
@@ -477,47 +477,47 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   {/* Clean Hairline 3-Column Odometer Metrics */}
                   <div className="grid grid-cols-3 divide-x divide-slate-800/80 border-t border-slate-800/70 pt-3 text-center font-mono">
                     <div className="min-w-0 px-1.5 flex flex-col items-center">
-                      <span className="text-[11px] font-sans font-medium text-slate-400">
+                      <span className="text-xs font-sans font-medium text-slate-300">
                         Previous
                       </span>
-                      <span className="text-sm font-semibold text-slate-200 tabular-nums mt-0.5">
+                      <span className="text-[15px] font-semibold text-slate-100 tabular-nums mt-0.5">
                         {formatOdometerReading(reading.previousReading)}
                       </span>
                     </div>
 
                     <div className="min-w-0 px-1.5 flex flex-col items-center">
-                      <span className="text-[11px] font-sans font-medium text-sky-400">
+                      <span className="text-xs font-sans font-medium text-sky-300">
                         Present
                       </span>
-                      <span className="text-sm font-bold text-sky-300 tabular-nums mt-0.5">
+                      <span className="text-[15px] font-bold text-sky-300 tabular-nums mt-0.5">
                         {formatOdometerReading(reading.currentReading)}
                       </span>
                     </div>
 
                     <div className="min-w-0 px-1.5 flex flex-col items-center">
-                      <span className="text-[11px] font-sans font-medium text-emerald-400">
+                      <span className="text-xs font-sans font-medium text-emerald-300">
                         Consumed
                       </span>
-                      <span className="text-sm font-bold text-emerald-400 tabular-nums mt-0.5">
-                        +{reading.consumption} <span className="text-[11px] font-normal text-slate-400">cu.m.</span>
+                      <span className="text-[15px] font-bold text-emerald-400 tabular-nums mt-0.5">
+                        +{reading.consumption} <span className="text-xs font-sans font-normal text-slate-300">cu.m.</span>
                       </span>
                     </div>
                   </div>
 
                   {/* Clean Metadata Footer */}
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/50 text-xs text-slate-400">
-                    <span className="font-mono text-[11px] truncate">
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/50 text-xs text-slate-300">
+                    <span className="font-mono text-xs truncate">
                       {reading.readingDate}
                     </span>
 
                     <div className="flex items-center gap-2 shrink-0">
                       {(isAccountDisconnected || isAccountUnverified) && (
-                        <span className="text-rose-400 font-medium text-[11px] inline-flex items-center gap-1 whitespace-nowrap">
-                          <Lock className="w-3 h-3" />
+                        <span className="text-rose-300 font-medium text-xs inline-flex items-center gap-1 whitespace-nowrap">
+                          <Lock className="w-3.5 h-3.5" />
                           <span>{isAccountDisconnected ? 'Disconnected' : 'Unverified'}</span>
                         </span>
                       )}
-                      <span className="text-sky-400 font-semibold flex items-center gap-0.5 whitespace-nowrap">
+                      <span className="text-sky-300 font-semibold flex items-center gap-0.5 whitespace-nowrap">
                         <span>History</span>
                         <ChevronRight className="w-3.5 h-3.5" />
                       </span>

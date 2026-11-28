@@ -61,7 +61,7 @@ export const AppSplashScreen: React.FC<AppSplashScreenProps> = ({
 
         {/* Official Name */}
         <div className="space-y-1.5 animate-in slide-in-from-bottom-2 duration-500">
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white uppercase drop-shadow-md">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-[0.01em] leading-tight text-white drop-shadow-md">
             {APP_OFFICIAL_TITLE}
           </h1>
         </div>

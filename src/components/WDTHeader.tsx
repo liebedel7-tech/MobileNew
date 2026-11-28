@@ -69,11 +69,11 @@ export const WDTHeader: React.FC<WDTHeaderProps> = ({
       >
         <OfficialLogo size="sm" />
         <div className="min-w-0 flex-1">
-          <h1 className="text-[13px] sm:text-sm font-bold tracking-tight text-white truncate leading-tight">
+          <h1 className="text-sm sm:text-[15px] font-bold tracking-[0.01em] text-white truncate leading-snug">
             Tagoloan Water District
           </h1>
 
-          <p className="text-[11px] sm:text-xs text-slate-300 truncate leading-tight font-medium">
+          <p className="text-xs text-slate-200 truncate leading-snug font-medium tracking-[0.01em]">
             <span>{user?.name || 'Field Staff'}</span>
             <span className="text-slate-500 mx-1">·</span>
             <span className="text-sky-300 font-mono font-semibold">{routeLabel}</span>
@@ -100,7 +100,7 @@ export const WDTHeader: React.FC<WDTHeaderProps> = ({
               ? { duration: 1.1, repeat: Infinity, ease: 'easeInOut' }
               : { duration: 0.15 }
           }
-          className={`h-8 sm:h-9 min-w-[78px] justify-center px-2 sm:px-2.5 rounded-lg border flex items-center gap-1.5 text-[11px] font-bold transition-colors shrink-0 ${
+          className={`h-8 sm:h-9 min-w-[82px] justify-center px-2.5 rounded-lg border flex items-center gap-1.5 text-xs font-semibold tracking-[0.01em] transition-colors shrink-0 ${
             isOffline
               ? 'bg-slate-800/90 border-slate-700 text-slate-400'
               : isSyncing
@@ -150,7 +150,7 @@ export const WDTHeader: React.FC<WDTHeaderProps> = ({
               );
             })}
           </span>
-          <span className="leading-none tracking-tight">{signalLabel}</span>
+          <span className="leading-none">{signalLabel}</span>
         </motion.div>
 
         <motion.button

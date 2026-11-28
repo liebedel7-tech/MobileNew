@@ -64,7 +64,7 @@ export const ScanOverlay: React.FC<ScanOverlayProps> = ({
           ) : (
             <Target className="w-3.5 h-3.5 text-sky-400" />
           )}
-          <span className="text-xs font-mono font-bold text-white uppercase tracking-wider">
+          <span className="text-xs font-mono font-semibold text-white tracking-[0.02em]">
             {mode === 'tag' ? 'Tag Serial' : '5-Digit Odometer'}
           </span>
         </div>
@@ -73,12 +73,12 @@ export const ScanOverlay: React.FC<ScanOverlayProps> = ({
         {mode === 'meter' && (
           <div className="flex items-center gap-1.5">
             <div
-              className={`px-3 py-1 rounded-full text-xs font-mono font-bold border flex items-center gap-2 transition-all ${
+              className={`px-3 py-1 rounded-full text-xs font-mono font-semibold border flex items-center gap-2 transition-all ${
                 isReadingClear
-                  ? 'bg-emerald-950 text-emerald-300 border-emerald-500'
+                  ? 'bg-emerald-950 text-emerald-200 border-emerald-500'
                   : isDigitsIdentified
-                  ? 'bg-sky-950 text-sky-300 border-sky-500'
-                  : 'bg-slate-950 text-slate-300 border-slate-700'
+                  ? 'bg-sky-950 text-sky-200 border-sky-500'
+                  : 'bg-slate-950 text-slate-200 border-slate-700'
               }`}
             >
               <span
@@ -92,10 +92,10 @@ export const ScanOverlay: React.FC<ScanOverlayProps> = ({
               />
               <span>
                 {isReadingClear
-                  ? `CLEAR (${pct}%)`
+                  ? `Clear (${pct}%)`
                   : isDigitsIdentified
-                  ? `IDENTIFYING (${pct}%)`
-                  : 'ALIGN WHEELS'}
+                  ? `Identifying (${pct}%)`
+                  : 'Align Wheels'}
               </span>
             </div>
           </div>
@@ -115,12 +115,12 @@ export const ScanOverlay: React.FC<ScanOverlayProps> = ({
             {liveTagDetected ? (
               <div className="bg-slate-950 border-2 border-emerald-400 rounded-xl px-3 py-1.5 shadow-md flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="text-sm font-mono font-black text-emerald-300 tracking-wider">
+                <span className="text-sm font-mono font-bold text-emerald-300 tracking-[0.04em]">
                   {liveTagDetected}
                 </span>
               </div>
             ) : (
-              <span className="text-xs font-mono font-bold text-emerald-300 bg-slate-950/90 px-3 py-1 rounded border border-emerald-600">
+              <span className="text-xs font-mono font-semibold text-emerald-200 bg-slate-950/90 px-3 py-1 rounded border border-emerald-600">
                 Tag / Serial Badge
               </span>
             )}
@@ -159,7 +159,7 @@ export const ScanOverlay: React.FC<ScanOverlayProps> = ({
                   return (
                     <div
                       key={i}
-                      className={`w-10 sm:w-11 h-15 rounded-lg flex items-center justify-center font-mono font-black text-2xl sm:text-3xl transition-all shadow-sm ${
+                      className={`w-10 sm:w-11 h-15 rounded-lg flex items-center justify-center font-mono font-extrabold text-2xl sm:text-3xl transition-all shadow-sm tabular-nums ${
                         digit !== null
                           ? isReadingClear
                             ? 'bg-emerald-500 text-slate-950 border-2 border-white'
@@ -195,14 +195,14 @@ export const ScanOverlay: React.FC<ScanOverlayProps> = ({
             {liveReadingValue !== null && liveReadingValue !== undefined && (
               <div className={`mt-2 flex items-center gap-2 rounded-full px-3.5 py-1.5 shadow-md transition-all ${
                 isReadingClear
-                  ? 'bg-emerald-950 border-2 border-emerald-400 text-emerald-200'
-                  : 'bg-slate-950 border border-sky-400 text-sky-200'
+                  ? 'bg-emerald-950 border-2 border-emerald-400 text-emerald-100'
+                  : 'bg-slate-950 border border-sky-400 text-sky-100'
               }`}>
                 <Eye className={`w-4 h-4 ${isReadingClear ? 'text-emerald-400' : 'text-sky-400'}`} />
-                <span className="font-mono text-sm font-black">
+                <span className="font-mono text-sm font-bold tabular-nums">
                   {formatOdometerReading(liveReadingValue)} m³
                 </span>
-                <span className={`text-xs font-mono font-bold ml-1 ${isReadingClear ? 'text-emerald-300' : 'text-sky-400'}`}>
+                <span className={`text-xs font-mono font-semibold ml-1 tabular-nums ${isReadingClear ? 'text-emerald-300' : 'text-sky-300'}`}>
                   ({pct}%)
                 </span>
               </div>

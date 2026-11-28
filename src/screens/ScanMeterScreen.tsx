@@ -1454,37 +1454,37 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
                   <User className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 block">
+                  <span className="text-xs font-semibold text-emerald-300 block">
                     Consumer Account Found
                   </span>
-                  <h2 className="text-base font-extrabold text-white truncate">
+                  <h2 className="text-lg font-bold text-white truncate">
                     {selectedConsumer.name}
                   </h2>
                 </div>
               </div>
-              <span className="px-2 py-0.5 rounded-md bg-sky-950 border border-sky-700 text-sky-300 text-[10px] font-mono font-bold uppercase shrink-0">
+              <span className="px-2.5 py-0.5 rounded-md bg-sky-950 border border-sky-700 text-sky-200 text-xs font-semibold shrink-0">
                 {selectedConsumer.category}
               </span>
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
-                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Account No.</span>
-                <span className="font-mono font-bold text-white text-xs sm:text-sm block truncate mt-0.5">
+                <span className="text-xs text-slate-300 font-medium block">Account No.</span>
+                <span className="font-mono font-bold text-white text-sm block truncate mt-0.5 tabular-nums">
                   {selectedConsumer.accountNumber}
                 </span>
               </div>
               <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
-                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Meter Tag / Serial</span>
-                <span className="font-mono font-bold text-emerald-300 text-xs sm:text-sm block truncate mt-0.5">
+                <span className="text-xs text-slate-300 font-medium block">Meter Tag / Serial</span>
+                <span className="font-mono font-bold text-emerald-300 text-sm block truncate mt-0.5 tabular-nums">
                   {identifiedTagNumber || selectedConsumer.meterNumber || selectedConsumer.meterSerial}
                 </span>
               </div>
               <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 col-span-2 flex items-start gap-2">
                 <MapPin className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
                 <div className="min-w-0">
-                  <span className="text-[10px] text-slate-400 uppercase font-semibold block">Service Address</span>
-                  <span className="text-xs text-slate-200 font-medium block leading-snug">
+                  <span className="text-xs text-slate-300 font-medium block">Service Address</span>
+                  <span className="text-xs sm:text-sm text-slate-100 font-medium block leading-snug">
                     {selectedConsumer.address ? `${selectedConsumer.address}, ` : ''}{selectedConsumer.barangay}
                   </span>
                 </div>
@@ -1493,14 +1493,14 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
 
             <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex items-center justify-between font-mono">
               <div>
-                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Previous Baseline</span>
-                <span className="text-base font-black text-sky-300">
+                <span className="text-xs font-sans text-slate-300 font-medium block">Previous Baseline</span>
+                <span className="text-base font-bold text-sky-300 tabular-nums">
                   {formatOdometerReading(effectiveBaselineReading)} cu.m.
                 </span>
               </div>
               <div className="text-right">
-                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Sequence / Route</span>
-                <span className="text-xs font-bold text-slate-200">
+                <span className="text-xs font-sans text-slate-300 font-medium block">Sequence / Route</span>
+                <span className="text-xs sm:text-sm font-semibold text-slate-200 tabular-nums">
                   #{selectedConsumer.sequenceNo || '—'} • {selectedConsumer.routeCode || 'Active'}
                 </span>
               </div>
@@ -1510,7 +1510,7 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
               <button
                 type="button"
                 onClick={handleProceedToScanMeter}
-                className="w-full py-3 px-4 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-xl shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 text-xs sm:text-sm uppercase tracking-wider transition active:scale-95 cursor-pointer"
+                className="w-full py-3 px-4 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 text-sm tracking-[0.015em] transition active:scale-95 cursor-pointer"
               >
                 <Camera className="w-4 h-4" />
                 <span>Proceed to Scan Water Meter</span>
@@ -1520,7 +1520,7 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
               <button
                 type="button"
                 onClick={handleResetScan}
-                className="w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold rounded-xl flex items-center justify-center gap-1.5 text-xs transition active:scale-95 cursor-pointer"
+                className="w-full py-2.5 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold rounded-xl flex items-center justify-center gap-1.5 text-xs sm:text-sm transition active:scale-95 cursor-pointer"
               >
                 <RotateCw className="w-3.5 h-3.5 text-amber-400" />
                 <span>Wrong Tag / Rescan</span>
@@ -1856,25 +1856,25 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
                       <XCircle className="w-4 h-4 text-rose-300" />
                     </div>
                     <div>
-                      <h4 className="font-black text-xs text-white uppercase tracking-wider">
+                      <h4 className="font-bold text-sm text-white">
                         {ocrResult.status === 'REJECTED_INVALID_READING'
                           ? 'Invalid Reading Rejected'
                           : 'Digits Unclear or Rejected'}
                       </h4>
-                      <span className="text-[9.5px] text-rose-300 font-mono">
+                      <span className="text-xs text-rose-200">
                         Camera did not fill random numbers
                       </span>
                     </div>
                   </div>
 
-                  <p className="text-[11px] text-rose-200 font-medium leading-relaxed bg-rose-950/60 p-2 rounded-lg border border-rose-900/80 font-mono">
+                  <p className="text-xs text-rose-100 font-medium leading-relaxed bg-rose-950/60 p-2.5 rounded-lg border border-rose-900/80">
                     {ocrResult.message || 'Position camera steadily facing the 5 mechanical digit wheels.'}
                   </p>
 
                   {selectedConsumer && (
-                    <div className="flex items-center justify-between text-[10px] font-mono text-slate-300 pt-1 border-t border-rose-900/60">
-                      <span>Previous Record: <strong className="text-white">{formatOdometerReading(effectiveBaselineReading)} m³</strong></span>
-                      <span className="text-rose-400 font-bold">Must be ≥ Previous</span>
+                    <div className="flex items-center justify-between text-xs text-slate-200 pt-1.5 border-t border-rose-900/60">
+                      <span>Previous Record: <strong className="font-mono text-white tabular-nums">{formatOdometerReading(effectiveBaselineReading)} m³</strong></span>
+                      <span className="text-rose-300 font-semibold">Must be ≥ Previous</span>
                     </div>
                   )}
                 </div>

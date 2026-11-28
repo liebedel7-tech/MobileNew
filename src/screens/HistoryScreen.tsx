@@ -98,15 +98,15 @@ export const ReadingHistoryRow: React.FC<ReadingHistoryRowProps> = React.memo(
         {/* Row 1: Consumer Name + Clean Unboxed Status */}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-0.5">
-            <h4 className="font-semibold text-[15px] text-white tracking-tight leading-snug truncate">
+            <h4 className="font-semibold text-base text-white tracking-[0.005em] leading-snug truncate">
               {reading.consumerName}
             </h4>
-            <div className="flex items-center gap-1.5 text-xs text-slate-400 flex-wrap">
-              <span className="font-mono font-semibold text-sky-400">{reading.accountNumber}</span>
-              <span aria-hidden="true" className="text-slate-600">·</span>
-              <span className="font-mono text-slate-300">{reading.meterSerial}</span>
-              <span aria-hidden="true" className="text-slate-600">·</span>
-              <span className="tabular-nums text-slate-400">
+            <div className="flex items-center gap-1.5 text-xs text-slate-300 flex-wrap">
+              <span className="font-mono font-semibold text-sky-300">{reading.accountNumber}</span>
+              <span aria-hidden="true" className="text-slate-500">·</span>
+              <span className="font-mono text-slate-200">{reading.meterSerial}</span>
+              <span aria-hidden="true" className="text-slate-500">·</span>
+              <span className="tabular-nums text-slate-300">
                 {accountReadingCount} {accountReadingCount === 1 ? 'reading' : 'readings'}
               </span>
             </div>
@@ -137,44 +137,44 @@ export const ReadingHistoryRow: React.FC<ReadingHistoryRowProps> = React.memo(
         {/* Row 2: Clean Hairline 3-Column Odometer Metrics (No Nested Box) */}
         <div className="grid grid-cols-3 divide-x divide-slate-800/80 border-t border-slate-800/70 pt-3 text-center font-mono">
           <div className="min-w-0 px-1.5 flex flex-col items-center">
-            <span className="text-[11px] font-sans font-medium text-slate-400">
+            <span className="text-xs font-sans font-medium text-slate-300">
               Previous
             </span>
-            <span className="text-sm sm:text-base font-semibold text-slate-200 tabular-nums mt-0.5">
+            <span className="text-[15px] sm:text-base font-semibold text-slate-100 tabular-nums mt-0.5">
               {formatOdometerReading(reading.previousReading)}
             </span>
           </div>
 
           <div className="min-w-0 px-1.5 flex flex-col items-center">
-            <span className="text-[11px] font-sans font-medium text-sky-400">
+            <span className="text-xs font-sans font-medium text-sky-300">
               Present
             </span>
-            <span className="text-sm sm:text-base font-bold text-sky-300 tabular-nums mt-0.5">
+            <span className="text-[15px] sm:text-base font-bold text-sky-300 tabular-nums mt-0.5">
               {formatOdometerReading(reading.currentReading)}
             </span>
           </div>
 
           <div className="min-w-0 px-1.5 flex flex-col items-center">
-            <span className="text-[11px] font-sans font-medium text-emerald-400">
+            <span className="text-xs font-sans font-medium text-emerald-300">
               Consumed
             </span>
-            <span className="text-sm sm:text-base font-bold text-emerald-400 tabular-nums mt-0.5">
-              +{reading.consumption} <span className="text-[11px] font-normal text-slate-400">cu.m.</span>
+            <span className="text-[15px] sm:text-base font-bold text-emerald-400 tabular-nums mt-0.5">
+              +{reading.consumption} <span className="text-xs font-sans font-normal text-slate-300">cu.m.</span>
             </span>
           </div>
         </div>
 
         {/* Row 3: Quiet Footer Metadata & History Cue */}
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/50 text-xs text-slate-400">
-          <div className="flex items-center gap-1.5 min-w-0 truncate text-[11px]">
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/50 text-xs text-slate-300">
+          <div className="flex items-center gap-1.5 min-w-0 truncate text-xs">
             <span className="font-mono shrink-0">{reading.readingDate}</span>
-            <span aria-hidden="true" className="text-slate-600">·</span>
+            <span aria-hidden="true" className="text-slate-500">·</span>
             <span className="truncate">{reading.readerName || reading.readerId}</span>
             {isApproved && (
               <>
-                <span aria-hidden="true" className="text-slate-600">·</span>
-                <span className="text-emerald-400 font-medium inline-flex items-center gap-1 shrink-0">
-                  <ShieldCheck className="w-3 h-3" />
+                <span aria-hidden="true" className="text-slate-500">·</span>
+                <span className="text-emerald-300 font-medium inline-flex items-center gap-1 shrink-0">
+                  <ShieldCheck className="w-3.5 h-3.5" />
                   <span>Verified</span>
                 </span>
               </>
@@ -183,12 +183,12 @@ export const ReadingHistoryRow: React.FC<ReadingHistoryRowProps> = React.memo(
 
           <div className="flex items-center gap-2 shrink-0">
             {(isAccountDisconnected || isAccountUnverified) && (
-              <span className="text-rose-400 font-medium text-[11px] inline-flex items-center gap-1 whitespace-nowrap">
-                <Lock className="w-3 h-3" />
+              <span className="text-rose-300 font-medium text-xs inline-flex items-center gap-1 whitespace-nowrap">
+                <Lock className="w-3.5 h-3.5" />
                 <span>{isAccountDisconnected ? 'Disconnected' : 'Unverified'}</span>
               </span>
             )}
-            <span className="text-sky-400 font-semibold text-xs inline-flex items-center gap-0.5 whitespace-nowrap">
+            <span className="text-sky-300 font-semibold text-xs inline-flex items-center gap-0.5 whitespace-nowrap">
               <span>History</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </span>
@@ -465,10 +465,10 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
 
       {/* Title Section */}
       <div>
-        <h2 className="text-lg font-bold text-white tracking-tight">
+        <h2 className="text-xl font-bold text-white tracking-[0.005em]">
           Readings History
         </h2>
-        <p className="text-xs text-slate-400 mt-0.5">
+        <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
           One row per account · tap any account to view its full reading history
         </p>
       </div>
@@ -478,10 +478,10 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
         <button
           type="button"
           onClick={() => setFilterApproval('ALL')}
-          className={`py-2 px-1 rounded-lg text-[11px] sm:text-xs font-semibold transition text-center whitespace-nowrap truncate cursor-pointer ${
+          className={`py-2 px-1 rounded-lg text-xs font-semibold transition text-center whitespace-nowrap truncate cursor-pointer ${
             filterApproval === 'ALL'
               ? 'bg-sky-600 text-white shadow-sm'
-              : 'text-slate-400 hover:text-white'
+              : 'text-slate-300 hover:text-white'
           }`}
         >
           All ({deduplicatedReadings.length})
@@ -490,10 +490,10 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
         <button
           type="button"
           onClick={() => setFilterApproval('pending')}
-          className={`py-2 px-1 rounded-lg text-[11px] sm:text-xs font-semibold transition text-center whitespace-nowrap truncate cursor-pointer ${
+          className={`py-2 px-1 rounded-lg text-xs font-semibold transition text-center whitespace-nowrap truncate cursor-pointer ${
             filterApproval === 'pending'
               ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-              : 'text-slate-400 hover:text-amber-300'
+              : 'text-slate-300 hover:text-amber-300'
           }`}
         >
           Pending ({pendingCount})
@@ -502,10 +502,10 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
         <button
           type="button"
           onClick={() => setFilterApproval('approved')}
-          className={`py-2 px-1 rounded-lg text-[11px] sm:text-xs font-semibold transition text-center whitespace-nowrap truncate cursor-pointer ${
+          className={`py-2 px-1 rounded-lg text-xs font-semibold transition text-center whitespace-nowrap truncate cursor-pointer ${
             filterApproval === 'approved'
               ? 'bg-emerald-600 text-white font-bold shadow-sm'
-              : 'text-slate-400 hover:text-emerald-300'
+              : 'text-slate-300 hover:text-emerald-300'
           }`}
         >
           Approved ({approvedCount})
@@ -514,10 +514,10 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
         <button
           type="button"
           onClick={() => setFilterApproval('rejected')}
-          className={`py-2 px-1 rounded-lg text-[11px] sm:text-xs font-semibold transition text-center whitespace-nowrap truncate cursor-pointer ${
+          className={`py-2 px-1 rounded-lg text-xs font-semibold transition text-center whitespace-nowrap truncate cursor-pointer ${
             filterApproval === 'rejected'
               ? 'bg-rose-600 text-white font-bold shadow-sm'
-              : 'text-slate-400 hover:text-rose-300'
+              : 'text-slate-300 hover:text-rose-300'
           }`}
         >
           Flagged ({rejectedCount})

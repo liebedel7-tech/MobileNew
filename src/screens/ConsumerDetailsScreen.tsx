@@ -111,23 +111,23 @@ export const ConsumerDetailsScreen: React.FC<ConsumerDetailsScreenProps> = ({
       {/* Main Consumer Profile Card (Single Elevation, Zero Nested Boxes) */}
       <div className="bg-slate-900 border border-slate-800/90 rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="space-y-1.5">
-          <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight leading-snug">
+          <h2 className="text-xl font-bold text-white tracking-[0.005em] leading-snug">
             {consumer.name}
           </h2>
-          <div className="flex items-center gap-1.5 flex-wrap text-xs text-slate-400">
-            <span className="font-mono font-semibold text-sky-400">{consumer.accountNumber}</span>
-            <span aria-hidden="true" className="text-slate-600">·</span>
+          <div className="flex items-center gap-1.5 flex-wrap text-xs sm:text-sm text-slate-300">
+            <span className="font-mono font-semibold text-sky-300">{consumer.accountNumber}</span>
+            <span aria-hidden="true" className="text-slate-500">·</span>
             <span>{consumer.category}</span>
-            <span aria-hidden="true" className="text-slate-600">·</span>
+            <span aria-hidden="true" className="text-slate-500">·</span>
             <span className="font-mono">Route {consumer.routeCode} #{consumer.sequenceNo}</span>
           </div>
-          <div className="text-xs text-slate-400 flex items-center gap-1.5 pt-0.5">
-            <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+          <div className="text-xs sm:text-sm text-slate-300 flex items-center gap-1.5 pt-0.5">
+            <MapPin className="w-4 h-4 text-slate-400 shrink-0" />
             <span>{consumer.address}</span>
           </div>
           {consumer.contactNumber && (
-            <div className="text-xs text-slate-400 flex items-center gap-1.5 font-mono">
-              <Phone className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+            <div className="text-xs sm:text-sm text-slate-300 flex items-center gap-1.5 font-mono">
+              <Phone className="w-4 h-4 text-slate-400 shrink-0" />
               <span>{consumer.contactNumber}</span>
             </div>
           )}
@@ -187,31 +187,31 @@ export const ConsumerDetailsScreen: React.FC<ConsumerDetailsScreenProps> = ({
         {/* Hairline Meter Specs Strip (No Nested Boxes) */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3.5 border-t border-slate-800/70 font-mono">
           <div className="min-w-0">
-            <span className="text-[11px] font-sans text-slate-400 block">Meter Tag</span>
-            <span className="font-semibold text-sky-300 text-xs sm:text-sm block mt-0.5 truncate">
+            <span className="text-xs font-sans font-medium text-slate-300 block">Meter Tag</span>
+            <span className="font-semibold text-sky-300 text-sm block mt-0.5 truncate">
               {consumer.meterNumber || consumer.meterSerial || 'TAG-N/A'}
             </span>
           </div>
 
           <div className="min-w-0">
-            <span className="text-[11px] font-sans text-slate-400 block">Meter Size</span>
-            <span className="font-semibold text-slate-200 text-xs sm:text-sm block mt-0.5">
+            <span className="text-xs font-sans font-medium text-slate-300 block">Meter Size</span>
+            <span className="font-semibold text-slate-100 text-sm block mt-0.5">
               {consumer.meterSize || '1/2"'}
             </span>
           </div>
 
           <div className="min-w-0">
-            <span className="text-[11px] font-sans text-slate-400 block">
+            <span className="text-xs font-sans font-medium text-slate-300 block">
               {latestRecorded ? 'Active Baseline' : 'Previous Reading'}
             </span>
-            <span className="font-semibold text-slate-200 text-xs sm:text-sm block mt-0.5 tabular-nums">
+            <span className="font-semibold text-slate-100 text-sm block mt-0.5 tabular-nums">
               {formatOdometerReading(activeBaseline)} cu.m.
             </span>
           </div>
 
           <div className="min-w-0">
-            <span className="text-[11px] font-sans text-slate-400 block">3-Mo Average</span>
-            <span className="font-semibold text-emerald-400 text-xs sm:text-sm block mt-0.5 tabular-nums">
+            <span className="text-xs font-sans font-medium text-slate-300 block">3-Mo Average</span>
+            <span className="font-semibold text-emerald-400 text-sm block mt-0.5 tabular-nums">
               {consumer.averageConsumption} cu.m.
             </span>
           </div>
@@ -223,8 +223,8 @@ export const ConsumerDetailsScreen: React.FC<ConsumerDetailsScreenProps> = ({
         <div className="bg-slate-900 border border-slate-800/90 rounded-2xl p-4 sm:p-5 space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h3 className="font-semibold text-sm text-white">Latest Reading</h3>
-              <span className="text-xs text-slate-400 font-mono">
+              <h3 className="font-semibold text-base text-white">Latest Reading</h3>
+              <span className="text-xs text-slate-300 font-mono">
                 {displayedCurrentReading.readingDate}
                 {displayedCurrentReading.readingTime ? ` · ${displayedCurrentReading.readingTime}` : ''}
               </span>
@@ -250,23 +250,23 @@ export const ConsumerDetailsScreen: React.FC<ConsumerDetailsScreenProps> = ({
 
           <div className="grid grid-cols-3 divide-x divide-slate-800/80 border-t border-slate-800/70 pt-3 text-center font-mono">
             <div className="min-w-0 px-1.5 flex flex-col items-center">
-              <span className="text-[11px] font-sans font-medium text-slate-400">Previous</span>
-              <span className="text-sm sm:text-base font-semibold text-slate-200 tabular-nums mt-0.5">
+              <span className="text-xs font-sans font-medium text-slate-300">Previous</span>
+              <span className="text-[15px] sm:text-base font-semibold text-slate-100 tabular-nums mt-0.5">
                 {formatOdometerReading(displayedCurrentReading.previousReading ?? consumer.previousReading)}
               </span>
             </div>
 
             <div className="min-w-0 px-1.5 flex flex-col items-center">
-              <span className="text-[11px] font-sans font-medium text-sky-400">Present</span>
-              <span className="text-sm sm:text-base font-bold text-sky-300 tabular-nums mt-0.5">
+              <span className="text-xs font-sans font-medium text-sky-300">Present</span>
+              <span className="text-[15px] sm:text-base font-bold text-sky-300 tabular-nums mt-0.5">
                 {formatOdometerReading(displayedCurrentReading.currentReading)}
               </span>
             </div>
 
             <div className="min-w-0 px-1.5 flex flex-col items-center">
-              <span className="text-[11px] font-sans font-medium text-emerald-400">Consumed</span>
-              <span className="text-sm sm:text-base font-bold text-emerald-400 tabular-nums mt-0.5">
-                +{displayedCurrentReading.consumption} <span className="text-[11px] font-normal text-slate-400">cu.m.</span>
+              <span className="text-xs font-sans font-medium text-emerald-300">Consumed</span>
+              <span className="text-[15px] sm:text-base font-bold text-emerald-400 tabular-nums mt-0.5">
+                +{displayedCurrentReading.consumption} <span className="text-xs font-sans font-normal text-slate-300">cu.m.</span>
               </span>
             </div>
           </div>
@@ -369,21 +369,21 @@ export const ConsumerDetailsScreen: React.FC<ConsumerDetailsScreenProps> = ({
                   {/* Clean 3-Column Readings-Only Row */}
                   <div className="grid grid-cols-3 divide-x divide-slate-800/80 text-center font-mono items-center">
                     <div className="min-w-0 px-1.5 flex flex-col justify-center">
-                      <span className="text-[11px] font-sans font-medium text-slate-400">Previous</span>
-                      <span className="text-sm font-semibold text-slate-200 tabular-nums mt-0.5">
+                      <span className="text-xs font-sans font-medium text-slate-300">Previous</span>
+                      <span className="text-[15px] font-semibold text-slate-100 tabular-nums mt-0.5">
                         {formatOdometerReading(reading.previousReading)}
                       </span>
                     </div>
                     <div className="min-w-0 px-1.5 flex flex-col justify-center">
-                      <span className="text-[11px] font-sans font-medium text-sky-400">Present</span>
-                      <span className="text-sm font-bold text-sky-300 tabular-nums mt-0.5">
+                      <span className="text-xs font-sans font-medium text-sky-300">Present</span>
+                      <span className="text-[15px] font-bold text-sky-300 tabular-nums mt-0.5">
                         {formatOdometerReading(reading.currentReading)}
                       </span>
                     </div>
                     <div className="min-w-0 px-1.5 flex flex-col justify-center">
-                      <span className="text-[11px] font-sans font-medium text-emerald-400">Consumed</span>
-                      <span className="text-sm font-bold text-emerald-400 tabular-nums mt-0.5">
-                        +{reading.consumption} <span className="text-[11px] font-normal text-slate-400">cu.m.</span>
+                      <span className="text-xs font-sans font-medium text-emerald-300">Consumed</span>
+                      <span className="text-[15px] font-bold text-emerald-400 tabular-nums mt-0.5">
+                        +{reading.consumption} <span className="text-xs font-sans font-normal text-slate-300">cu.m.</span>
                       </span>
                     </div>
                   </div>

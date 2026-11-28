@@ -89,8 +89,8 @@ export const WDTBottomNav: React.FC<WDTBottomNavProps> = ({
             whileTap={shouldReduceMotion ? undefined : { scale: 0.92 }}
             className={`min-h-[52px] flex flex-col items-center justify-center gap-1 transition-colors py-1.5 px-0.5 relative touch-manipulation cursor-pointer ${
               isActive
-                ? 'text-sky-400 font-bold'
-                : 'text-slate-400 hover:text-slate-200 active:text-slate-100'
+                ? 'text-sky-300 font-bold'
+                : 'text-slate-300 hover:text-white active:text-white'
             }`}
           >
             {isActive && (
@@ -112,7 +112,7 @@ export const WDTBottomNav: React.FC<WDTBottomNavProps> = ({
             >
               {item.icon}
             </motion.span>
-            <span className="text-[11px] leading-tight whitespace-nowrap tracking-tight font-semibold">
+            <span className="text-[11.5px] sm:text-xs leading-tight whitespace-nowrap tracking-[0.01em] font-semibold">
               {item.label}
             </span>
           </motion.button>

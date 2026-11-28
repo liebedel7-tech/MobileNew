@@ -70,10 +70,10 @@ export const BatchSubmissionScreen: React.FC<BatchSubmissionScreenProps> = ({
       </div>
 
       <div>
-        <h2 className="text-lg font-bold text-white tracking-tight">
+        <h2 className="text-xl font-bold text-white tracking-[0.005em]">
           Batch Submission
         </h2>
-        <p className="text-xs text-slate-400 mt-0.5">
+        <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
           Upload offline field meter readings to Central Admin
         </p>
       </div>
@@ -97,10 +97,10 @@ export const BatchSubmissionScreen: React.FC<BatchSubmissionScreenProps> = ({
             </div>
 
             <div className="min-w-0">
-              <div className="font-extrabold text-sm text-white">
+              <div className="font-bold text-base text-white">
                 {pendingReadings.length} Readings in Offline Queue
               </div>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs sm:text-sm text-slate-300">
                 {syncState.isOnline
                   ? 'Connection to Central Server is established.'
                   : 'Offline mode active. Data safely stored locally.'}
@@ -111,7 +111,7 @@ export const BatchSubmissionScreen: React.FC<BatchSubmissionScreenProps> = ({
           <button
             onClick={handleSubmitBatch}
             disabled={isSubmitting || pendingReadings.length === 0 || !syncState.isOnline}
-            className="px-5 py-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-black text-xs uppercase tracking-wider rounded-xl shadow-lg shadow-sky-600/30 flex items-center justify-center gap-2 transition hover:scale-[1.01] active:scale-[0.99] whitespace-nowrap cursor-pointer"
+            className="px-5 py-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-bold text-sm tracking-[0.01em] rounded-xl shadow-lg shadow-sky-600/30 flex items-center justify-center gap-2 transition hover:scale-[1.01] active:scale-[0.99] whitespace-nowrap cursor-pointer"
           >
             <Send className={`w-4 h-4 ${isSubmitting ? 'animate-spin' : ''}`} />
             <span>
@@ -181,16 +181,16 @@ export const BatchSubmissionScreen: React.FC<BatchSubmissionScreenProps> = ({
                   className="p-4 flex items-center justify-between gap-3"
                 >
                   <div className="space-y-1 min-w-0">
-                    <h4 className="font-semibold text-[15px] text-white leading-snug truncate">
+                    <h4 className="font-semibold text-base text-white leading-snug truncate">
                       {reading.consumerName}
                     </h4>
-                    <div className="flex items-center gap-1.5 text-xs text-slate-400 font-mono flex-wrap">
-                      <span className="text-sky-400 font-semibold">{reading.accountNumber}</span>
-                      <span aria-hidden="true" className="text-slate-600">·</span>
+                    <div className="flex items-center gap-1.5 text-xs text-slate-300 font-mono flex-wrap">
+                      <span className="text-sky-300 font-semibold">{reading.accountNumber}</span>
+                      <span aria-hidden="true" className="text-slate-500">·</span>
                       <span className="tabular-nums">
                         {formatOdometerReading(reading.previousReading)} → {formatOdometerReading(reading.currentReading)}
                       </span>
-                      <span aria-hidden="true" className="text-slate-600">·</span>
+                      <span aria-hidden="true" className="text-slate-500">·</span>
                       <span className="text-emerald-400 font-semibold tabular-nums">+{reading.consumption} cu.m.</span>
                     </div>
                   </div>
@@ -205,7 +205,7 @@ export const BatchSubmissionScreen: React.FC<BatchSubmissionScreenProps> = ({
           )
         ) : (
           syncedReadings.length === 0 ? (
-            <div className="bg-slate-900 border border-slate-800/90 rounded-2xl p-8 text-center text-slate-400 text-xs">
+            <div className="bg-slate-900 border border-slate-800/90 rounded-2xl p-8 text-center text-slate-300 text-xs sm:text-sm">
               No synced readings yet in this session.
             </div>
           ) : (
@@ -216,14 +216,14 @@ export const BatchSubmissionScreen: React.FC<BatchSubmissionScreenProps> = ({
                   className="p-4 flex items-center justify-between gap-3"
                 >
                   <div className="space-y-1 min-w-0">
-                    <h4 className="font-semibold text-[15px] text-white leading-snug truncate">
+                    <h4 className="font-semibold text-base text-white leading-snug truncate">
                       {reading.consumerName}
                     </h4>
-                    <div className="flex items-center gap-1.5 text-xs text-slate-400 font-mono flex-wrap">
-                      <span className="text-sky-400 font-semibold">{reading.accountNumber}</span>
-                      <span aria-hidden="true" className="text-slate-600">·</span>
+                    <div className="flex items-center gap-1.5 text-xs text-slate-300 font-mono flex-wrap">
+                      <span className="text-sky-300 font-semibold">{reading.accountNumber}</span>
+                      <span aria-hidden="true" className="text-slate-500">·</span>
                       <span>{reading.readingDate}</span>
-                      <span aria-hidden="true" className="text-slate-600">·</span>
+                      <span aria-hidden="true" className="text-slate-500">·</span>
                       <span className="text-emerald-400 font-semibold tabular-nums">+{reading.consumption} cu.m.</span>
                     </div>
                   </div>

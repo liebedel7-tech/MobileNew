@@ -504,7 +504,7 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
               </span>
             )}
 
-            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+            <h2 className="text-xl sm:text-2xl font-bold text-white tracking-[0.005em]">
               {isApproved 
                 ? 'Reading Approved & Saved' 
                 : isRejected 
@@ -513,22 +513,22 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
                 ? 'Reading Confirmed & Saved Offline' 
                 : 'Reading Confirmed & Sent'}
             </h2>
-            <p className="text-xs text-slate-400 max-w-md mx-auto mt-1">
+            <p className="text-xs sm:text-sm text-slate-300 max-w-md mx-auto mt-1.5 leading-relaxed">
               {isApproved ? (
                 <>
-                  Meter reading was <strong className="text-emerald-400 font-mono">Approved by Admin</strong>. Consumer baseline has been updated.
+                  Meter reading was <strong className="text-emerald-300 font-semibold">Approved by Admin</strong>. Consumer baseline has been updated.
                 </>
               ) : isRejected ? (
                 <>
-                  Admin requested re-check: <strong className="text-rose-400">{savedReading.rejectionReason || 'Inspection needed'}</strong>.
+                  Admin requested re-check: <strong className="text-rose-300">{savedReading.rejectionReason || 'Inspection needed'}</strong>.
                 </>
               ) : isOffline ? (
                 <>
-                  Meter reading saved securely to device database. Status: <strong className="text-amber-400 font-mono">Queued for Admin Sync</strong>.
+                  Meter reading saved securely to device database. Status: <strong className="text-amber-300 font-semibold">Queued for Admin Sync</strong>.
                 </>
               ) : (
                 <>
-                  Meter reading was logged and dispatched to Central Admin. Status: <strong className="text-amber-400 font-mono">Pending Admin Approval</strong>.
+                  Meter reading was logged and dispatched to Central Admin. Status: <strong className="text-amber-300 font-semibold">Pending Admin Approval</strong>.
                 </>
               )}
             </p>
@@ -538,72 +538,72 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
           <div className="bg-slate-950/80 border border-slate-800/90 rounded-2xl p-4 text-left space-y-3">
             <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
               <div>
-                <span className="font-mono text-xs font-bold text-sky-400 bg-sky-950 px-2 py-0.5 rounded border border-sky-800">
+                <span className="font-mono text-xs font-semibold text-sky-300">
                   {consumer.accountNumber}
                 </span>
-                <h3 className="font-bold text-sm text-white mt-1">{consumer.name}</h3>
+                <h3 className="font-bold text-base text-white mt-0.5">{consumer.name}</h3>
               </div>
               <div className="text-right">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Zone Route</span>
-                <span className="text-xs font-mono font-bold text-slate-200">{consumer.routeCode}</span>
+                <span className="text-xs font-medium text-slate-300 block">Zone Route</span>
+                <span className="text-xs sm:text-sm font-mono font-semibold text-slate-100">{consumer.routeCode}</span>
               </div>
             </div>
 
-            <div className="bg-slate-900/90 rounded-xl p-3 border border-slate-800 space-y-2 font-mono text-xs">
-              <div className="flex items-center justify-between text-slate-300">
-                <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
-                  PREVIOUS READING
+            <div className="bg-slate-900/90 rounded-xl p-3 border border-slate-800 space-y-2.5 text-xs sm:text-sm">
+              <div className="flex items-center justify-between text-slate-200">
+                <span className="font-medium text-slate-300">
+                  Previous Reading
                 </span>
-                <span className="font-bold text-slate-200 text-sm">
+                <span className="font-mono font-semibold text-slate-100 text-sm sm:text-base tabular-nums">
                   {formatOdometerReading(savedReading.previousReading)} cu.m.
                 </span>
               </div>
 
-              <div className="flex items-center justify-between text-slate-300">
-                <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
-                  PRESENT READING
+              <div className="flex items-center justify-between text-slate-200">
+                <span className="font-medium text-slate-300">
+                  Present Reading
                 </span>
-                <span className="font-bold text-sky-300 text-sm">
+                <span className="font-mono font-bold text-sky-300 text-sm sm:text-base tabular-nums">
                   {formatOdometerReading(savedReading.currentReading)} cu.m.
                 </span>
               </div>
 
-              <div className="flex items-center justify-between pt-1.5 border-t border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider">
-                  CONSUMPTION
+              <div className="flex items-center justify-between pt-2 border-t border-slate-800">
+                <span className="font-semibold text-emerald-300">
+                  Consumption
                 </span>
-                <span className="font-black text-emerald-400 text-sm">
+                <span className="font-mono font-bold text-emerald-400 text-base tabular-nums">
                   +{savedReading.consumption} cu.m.
                 </span>
               </div>
             </div>
 
             <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
-              <span className="text-xs text-slate-400">Transmission Status:</span>
+              <span className="text-xs sm:text-sm text-slate-300">Transmission Status:</span>
               {isApproved ? (
-                <span className="text-xs font-bold text-emerald-300 font-mono bg-emerald-950/90 border border-emerald-700 px-2.5 py-0.5 rounded-md flex items-center gap-1">
-                  <Check className="w-3 h-3 text-emerald-400" />
+                <span className="text-xs sm:text-sm font-semibold text-emerald-300 flex items-center gap-1">
+                  <Check className="w-4 h-4 text-emerald-400" />
                   Approved by Admin
                 </span>
               ) : isRejected ? (
-                <span className="text-xs font-bold text-rose-300 font-mono bg-rose-950/90 border border-rose-700 px-2.5 py-0.5 rounded-md flex items-center gap-1">
-                  <AlertTriangle className="w-3 h-3 text-rose-400" />
+                <span className="text-xs sm:text-sm font-semibold text-rose-300 flex items-center gap-1">
+                  <AlertTriangle className="w-4 h-4 text-rose-400" />
                   Flagged by Admin
                 </span>
               ) : (
-                <span className="text-xs font-bold text-amber-300 font-mono bg-amber-950/80 border border-amber-800/80 px-2.5 py-0.5 rounded flex items-center gap-1">
-                  <Clock className="w-3 h-3 text-amber-400" />
+                <span className="text-xs sm:text-sm font-semibold text-amber-300 flex items-center gap-1">
+                  <Clock className="w-4 h-4 text-amber-400" />
                   Pending Admin Approval
                 </span>
               )}
             </div>
 
             {isApproved && (savedReading.approvedBy || savedReading.approvedAt) && (
-              <div className="bg-emerald-950/40 border border-emerald-900/60 rounded-xl p-2.5 text-xs text-emerald-300 flex items-center justify-between font-mono">
-                <span className="text-[11px] text-emerald-400/80">Verified By:</span>
-                <span className="font-bold text-emerald-200">
+              <div className="bg-emerald-950/40 border border-emerald-900/60 rounded-xl p-2.5 text-xs text-emerald-200 flex items-center justify-between">
+                <span className="text-emerald-300 font-medium">Verified By:</span>
+                <span className="font-semibold text-emerald-100">
                   {savedReading.approvedBy || 'Admin Supervisor'}
-                  {savedReading.approvedAt ? ` • ${new Date(savedReading.approvedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
+                  {savedReading.approvedAt ? ` · ${new Date(savedReading.approvedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
                 </span>
               </div>
             )}
@@ -611,14 +611,14 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
 
           {/* Send Status Notification */}
           {sendFeedback && (
-            <div className={`p-3 rounded-xl text-xs font-medium text-left flex items-start gap-2 ${
+            <div className={`p-3 rounded-xl text-xs sm:text-sm font-medium text-left flex items-start gap-2 ${
               isApproved
-                ? 'bg-emerald-950/80 border border-emerald-800 text-emerald-300'
+                ? 'bg-emerald-950/80 border border-emerald-800 text-emerald-200'
                 : isRejected
-                ? 'bg-rose-950/80 border border-rose-800 text-rose-300'
+                ? 'bg-rose-950/80 border border-rose-800 text-rose-200'
                 : sendSuccess 
-                ? 'bg-emerald-950/80 border border-emerald-800 text-emerald-300' 
-                : 'bg-sky-950/80 border border-sky-800 text-sky-300'
+                ? 'bg-emerald-950/80 border border-emerald-800 text-emerald-200' 
+                : 'bg-sky-950/80 border border-sky-800 text-sky-200'
             }`}>
               <Check className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
               <span>{sendFeedback}</span>
@@ -628,29 +628,29 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
           {/* Primary Action Button Area */}
           <div className="pt-2">
             {isApproved ? (
-              <div className="p-3.5 bg-emerald-950/80 border border-emerald-500/60 rounded-2xl flex items-center justify-center gap-2 text-emerald-300 text-xs font-bold font-mono shadow-sm">
+              <div className="p-3.5 bg-emerald-950/80 border border-emerald-500/60 rounded-2xl flex items-center justify-center gap-2 text-emerald-200 text-sm font-bold shadow-sm">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                <span>Status: APPROVED BY ADMIN (SAVED)</span>
+                <span>Approved by Admin</span>
               </div>
             ) : isRejected ? (
-              <div className="p-3.5 bg-rose-950/80 border border-rose-500/60 rounded-2xl flex items-center justify-center gap-2 text-rose-300 text-xs font-bold font-mono shadow-sm">
+              <div className="p-3.5 bg-rose-950/80 border border-rose-500/60 rounded-2xl flex items-center justify-center gap-2 text-rose-200 text-sm font-bold shadow-sm">
                 <AlertTriangle className="w-4 h-4 text-rose-400" />
-                <span>Status: REJECTED — RE-INSPECTION NEEDED</span>
+                <span>Flagged — Re-Inspection Needed</span>
               </div>
             ) : !sendSuccess ? (
               <button
                 type="button"
                 onClick={handleSendToAdmin}
                 disabled={isSendingToAdmin}
-                className="w-full py-4 px-6 bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white font-black rounded-2xl shadow-xl shadow-sky-600/30 flex items-center justify-center gap-2.5 text-sm uppercase tracking-wider transition active:scale-[0.98] disabled:opacity-50"
+                className="w-full py-4 px-6 bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white font-bold rounded-2xl shadow-xl shadow-sky-600/30 flex items-center justify-center gap-2.5 text-sm sm:text-base tracking-[0.01em] transition active:scale-[0.98] disabled:opacity-50"
               >
                 <Send className={`w-5 h-5 ${isSendingToAdmin ? 'animate-bounce' : ''}`} />
                 <span>{isSendingToAdmin ? 'Submitting to Admin Portal...' : 'Send to Admin Dashboard'}</span>
               </button>
             ) : (
-              <div className="p-3.5 bg-amber-950/60 border border-amber-500/40 rounded-2xl flex items-center justify-center gap-2 text-amber-300 text-xs font-bold font-mono">
+              <div className="p-3.5 bg-amber-950/60 border border-amber-500/40 rounded-2xl flex items-center justify-center gap-2 text-amber-200 text-xs sm:text-sm font-semibold">
                 <Clock className="w-4 h-4 text-amber-400" />
-                <span>Status: TRANSMITTED (PENDING ADMIN APPROVAL)</span>
+                <span>Transmitted · Pending Admin Approval</span>
               </div>
             )}
           </div>
@@ -723,34 +723,34 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
       {/* Consumer Profile Card */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-md">
         <div className="flex items-center justify-between mb-1">
-          <span className="font-mono text-xs font-extrabold text-sky-400 bg-sky-950 px-2 py-0.5 rounded border border-sky-800">
+          <span className="font-mono text-xs sm:text-sm font-semibold text-sky-300">
             {consumer.accountNumber}
           </span>
-          <span className="text-xs font-bold text-amber-400 bg-amber-950/60 px-2 py-0.5 rounded border border-amber-800">
+          <span className="text-xs font-semibold text-amber-300">
             {consumer.category}
           </span>
         </div>
 
-        <h2 className="text-base font-black text-white truncate">{consumer.name}</h2>
-        <div className="text-xs text-slate-400 flex items-center gap-1 mt-0.5">
-          <MapPin className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+        <h2 className="text-lg font-bold text-white truncate tracking-[0.005em]">{consumer.name}</h2>
+        <div className="text-xs sm:text-sm text-slate-300 flex items-center gap-1.5 mt-0.5">
+          <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           <span className="truncate">{consumer.address}</span>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 text-xs text-slate-400 font-mono pt-2.5 mt-2.5 border-t border-slate-800 text-center">
-          <div className="bg-slate-950/60 p-1.5 rounded-lg border border-slate-800/80">
-            <span className="text-[10px] text-slate-500 uppercase block font-sans">Meter Tag/SN</span>
-            <strong className="text-sky-300 font-mono truncate block">{consumer.meterNumber || consumer.meterSerial}</strong>
+        <div className="grid grid-cols-3 gap-2 text-xs text-slate-300 font-mono pt-3 mt-3 border-t border-slate-800 text-center">
+          <div className="bg-slate-950/60 p-2 rounded-lg border border-slate-800/80">
+            <span className="text-xs text-slate-300 block font-sans font-medium">Meter Tag</span>
+            <strong className="text-sky-300 font-mono text-xs sm:text-sm truncate block mt-0.5">{consumer.meterNumber || consumer.meterSerial}</strong>
           </div>
-          <div className="bg-slate-950/60 p-1.5 rounded-lg border border-slate-800/80">
-            <span className="text-[10px] text-slate-500 uppercase block font-sans">
-              Baseline (Previous)
+          <div className="bg-slate-950/60 p-2 rounded-lg border border-slate-800/80">
+            <span className="text-xs text-slate-300 block font-sans font-medium">
+              Baseline
             </span>
-            <strong className="text-slate-200 font-bold block">{formatOdometerReading(prevReading)} cu.m.</strong>
+            <strong className="text-slate-100 font-semibold text-xs sm:text-sm block mt-0.5 tabular-nums">{formatOdometerReading(prevReading)} cu.m.</strong>
           </div>
-          <div className="bg-slate-950/60 p-1.5 rounded-lg border border-slate-800/80">
-            <span className="text-[10px] text-slate-500 uppercase block font-sans">Prev Consumed</span>
-            <strong className="text-sky-400 font-bold block">
+          <div className="bg-slate-950/60 p-2 rounded-lg border border-slate-800/80">
+            <span className="text-xs text-slate-300 block font-sans font-medium">Prev Usage</span>
+            <strong className="text-sky-300 font-semibold text-xs sm:text-sm block mt-0.5 tabular-nums">
               {latestBaselineRecord?.consumption ?? consumer.previousConsumption ?? consumer.averageConsumption} cu.m.
             </strong>
           </div>
@@ -764,10 +764,10 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
               <span className="font-bold text-rose-300 block text-sm">
                 Deactivated by Admin — Not Available for Field Reading
               </span>
-              <p className="text-xs text-rose-200">
+              <p className="text-xs text-rose-200 leading-relaxed">
                 {deactivationReason || 'This water meter or account is deactivated in Central Admin.'}
               </p>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-xs text-slate-300">
                 New readings cannot be recorded or submitted until Admin reactivates this meter or consumer in the Web Portal.
               </p>
             </div>
@@ -777,13 +777,13 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
 
       {/* Baseline Rollover Info Notice when consumer already has a prior reading */}
       {latestBaselineRecord && (
-        <div className="bg-sky-950/40 border border-sky-800/60 rounded-2xl p-3.5 text-xs text-sky-200 flex items-start gap-2.5">
+        <div className="bg-sky-950/40 border border-sky-800/60 rounded-2xl p-3.5 text-xs sm:text-sm text-sky-200 flex items-start gap-2.5">
           <Clock className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
           <div className="space-y-0.5 min-w-0">
-            <span className="font-bold text-sky-300 block">
+            <span className="font-bold text-sky-200 block">
               Active Baseline: {formatOdometerReading(latestBaselineRecord.currentReading)} cu.m.
             </span>
-            <p className="text-[11px] text-slate-300 leading-relaxed">
+            <p className="text-xs text-slate-300 leading-relaxed">
               This account&apos;s previous reading ({formatOdometerReading(latestBaselineRecord.currentReading)} cu.m. from {latestBaselineRecord.readingDate}) is set as the baseline. The new reading you enter becomes the Present Reading and computes consumption automatically.
             </p>
           </div>
@@ -800,8 +800,8 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
       <form onSubmit={handleSave} className="space-y-4">
         {/* Meter Reading Input Section */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg space-y-3">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-sm font-bold text-slate-100 flex items-center gap-1.5">
               <Droplet className="w-4 h-4 text-sky-400" />
               Present Meter Reading (cu.m.)
             </label>
@@ -809,7 +809,7 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
             <button
               type="button"
               onClick={() => onScanWithCamera(consumer)}
-              className="px-2.5 py-1 bg-sky-950 border border-sky-800 hover:bg-sky-900 text-sky-300 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+              className="px-2.5 py-1.5 bg-sky-950 border border-sky-800 hover:bg-sky-900 text-sky-300 rounded-lg text-xs font-semibold flex items-center gap-1 transition cursor-pointer shrink-0"
             >
               <Camera className="w-3.5 h-3.5 text-sky-400" />
               <span>Use Camera OCR</span>
@@ -833,10 +833,10 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
 
           {/* 5-Wheel Mechanical Odometer Roller HUD (00000 to 99999) */}
           <div className="bg-slate-950 p-3.5 sm:p-4 rounded-2xl border border-slate-800 text-center space-y-2.5">
-            <div className="flex items-center justify-between text-xs text-slate-300 font-mono">
-              <span className="uppercase font-bold text-sky-400 tracking-wider">5-DIGIT MECHANICAL ODOMETER</span>
-              <span className="text-slate-300 bg-slate-900 px-2.5 py-0.5 rounded border border-slate-800 text-xs">
-                Whole numbers (00000–99999)
+            <div className="flex items-center justify-between text-xs text-slate-300">
+              <span className="font-semibold text-sky-300">5-Digit Mechanical Odometer</span>
+              <span className="text-slate-300 font-mono text-xs">
+                00000–99999
               </span>
             </div>
 
@@ -846,13 +846,13 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
                 const labels = ['10k', '1k', '100', '10', '1'];
                 return (
                   <div key={idx} className="flex flex-col items-center gap-1">
-                    <span className="text-xs font-mono font-bold text-slate-400 uppercase tracking-wider">
+                    <span className="text-xs font-mono font-semibold text-slate-300">
                       {labels[idx]}
                     </span>
-                    <div className="w-11 sm:w-13 h-16 sm:h-18 bg-slate-900 border-2 border-slate-600 rounded-xl flex items-center justify-center font-mono font-black text-3xl sm:text-4xl text-white shadow-inner select-none relative overflow-hidden">
+                    <div className="w-11 sm:w-13 h-16 sm:h-18 bg-slate-900 border-2 border-slate-600 rounded-xl flex items-center justify-center font-mono font-bold text-3xl sm:text-4xl text-white shadow-inner select-none relative overflow-hidden">
                       <div className="absolute inset-x-0 top-0 h-2 bg-gradient-to-b from-black/80 to-transparent pointer-events-none" />
                       <div className="absolute inset-x-0 bottom-0 h-2 bg-gradient-to-t from-black/80 to-transparent pointer-events-none" />
-                      <span className={currentReading !== '' ? 'text-white font-black' : 'text-slate-500'}>
+                      <span className={currentReading !== '' ? 'text-white font-bold' : 'text-slate-400'}>
                         {digit}
                       </span>
                     </div>
@@ -873,15 +873,15 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
               onChange={(e) => setCurrentReading(cleanOdometerInput(e.target.value))}
               placeholder={formatOdometerReading(prevReading)}
               required
-              className={`w-full bg-slate-950 border-2 rounded-2xl py-3.5 px-4 text-3xl font-black text-center tracking-widest font-mono focus:outline-none transition shadow-inner ${
+              className={`w-full bg-slate-950 border-2 rounded-2xl py-3.5 px-4 text-3xl font-bold text-center tracking-widest font-mono focus:outline-none transition shadow-inner ${
                 isReadingInvalid
                   ? 'border-red-500 text-red-400 focus:border-red-400'
                   : 'border-slate-700 text-white focus:border-sky-500'
               }`}
             />
-            <div className="text-center text-xs text-slate-300 mt-2 flex flex-wrap items-center justify-center gap-2 font-medium">
+            <div className="text-center text-xs sm:text-sm text-slate-300 mt-2 flex flex-wrap items-center justify-center gap-2 font-medium">
               <span>Whole numbers only</span>
-              <span>•</span>
+              <span>·</span>
               <span>Min: <strong className="text-white font-mono">{formatOdometerReading(prevReading)} cu.m.</strong></span>
             </div>
           </div>
@@ -891,7 +891,7 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
             <div className="p-3.5 bg-red-950/80 border-2 border-red-500/80 rounded-xl text-xs sm:text-sm text-red-200 flex items-start gap-2.5 animate-in fade-in slide-in-from-top-1">
               <AlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <strong className="text-red-300 font-bold block text-sm uppercase tracking-wide">
+                <strong className="text-red-300 font-bold block text-sm">
                   Invalid Reading: Below Previous Reading
                 </strong>
                 <p className="text-xs sm:text-sm text-red-200 leading-relaxed">
@@ -903,21 +903,21 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
           )}
 
           {/* Real-time Readings & Consumption Breakdown */}
-          <div className="bg-slate-950 rounded-xl p-3.5 border border-slate-800 space-y-2 font-mono text-xs sm:text-sm">
-            <div className="flex items-center justify-between text-slate-300">
-              <span className="text-xs uppercase font-semibold text-slate-400 tracking-wider">
-                PREVIOUS READING
+          <div className="bg-slate-950 rounded-xl p-3.5 border border-slate-800 space-y-2.5 text-xs sm:text-sm">
+            <div className="flex items-center justify-between text-slate-200">
+              <span className="font-medium text-slate-300">
+                Previous Reading
               </span>
-              <span className="font-bold text-slate-200 text-sm sm:text-base">
+              <span className="font-mono font-semibold text-slate-100 text-sm sm:text-base tabular-nums">
                 {formatOdometerReading(prevReading)} cu.m.
               </span>
             </div>
 
-            <div className="flex items-center justify-between text-slate-300">
-              <span className="text-xs uppercase font-semibold text-slate-400 tracking-wider">
-                PRESENT READING
+            <div className="flex items-center justify-between text-slate-200">
+              <span className="font-medium text-slate-300">
+                Present Reading
               </span>
-              <span className={`font-bold text-sm sm:text-base ${
+              <span className={`font-mono font-bold text-sm sm:text-base tabular-nums ${
                 isReadingInvalid ? 'text-red-400' : 'text-sky-300'
               }`}>
                 {currentReading !== '' ? `${formatOdometerReading(numReading)} cu.m.` : '—'}
@@ -925,18 +925,18 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
             </div>
 
             <div className="flex items-center justify-between pt-2 border-t border-slate-800">
-              <span className="text-xs uppercase font-bold text-emerald-400 tracking-wider">
-                CONSUMPTION
+              <span className="font-semibold text-emerald-300">
+                Consumption
               </span>
               {isReadingInvalid ? (
-                <span className="text-xs sm:text-sm font-mono font-bold text-red-400">
+                <span className="text-xs sm:text-sm font-mono font-semibold text-red-400">
                   Invalid (Below Previous)
                 </span>
               ) : (
-                <span className="font-black text-emerald-400 text-base sm:text-lg flex items-center gap-1.5">
+                <span className="font-mono font-bold text-emerald-400 text-base sm:text-lg flex items-center gap-1.5 tabular-nums">
                   <span>{currentReading !== '' ? `+${consumption} cu.m.` : '0 cu.m.'}</span>
                   {isRollover && (
-                    <span className="text-xs font-sans font-bold bg-sky-950 text-sky-300 border border-sky-700 px-2 py-0.5 rounded">
+                    <span className="text-xs font-sans font-semibold bg-sky-950 text-sky-300 border border-sky-700 px-2 py-0.5 rounded">
                       Rollover 99999
                     </span>
                   )}
@@ -965,7 +965,7 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
 
         {/* Meter Condition Flags */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2.5">
-          <label className="text-xs font-bold text-slate-300 uppercase tracking-wider block">
+          <label className="text-sm font-bold text-slate-100 block">
             Meter Physical Condition / Field Remarks
           </label>
 
@@ -982,10 +982,10 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
                 key={cond.id}
                 type="button"
                 onClick={() => setMeterCondition(cond.id as MeterCondition)}
-                className={`p-2 rounded-xl text-xs font-semibold text-left border transition ${
+                className={`p-2.5 rounded-xl text-xs font-semibold text-left border transition ${
                   meterCondition === cond.id
                     ? 'bg-sky-950 border-sky-500 text-sky-200 shadow-sm'
-                    : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:bg-slate-800'
+                    : 'bg-slate-950/60 border-slate-800 text-slate-300 hover:bg-slate-800'
                 }`}
               >
                 {cond.label}
@@ -997,20 +997,20 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
             type="text"
             value={remarks}
             onChange={(e) => setRemarks(e.target.value)}
-            placeholder="Additional reader notes (e.g., gate locked, dog inside, meter buried)..."
-            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 mt-2"
+            placeholder="Additional reader notes (e.g., gate locked, dog inside)..."
+            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-sky-500 mt-2"
           />
         </div>
 
         {/* GPS Verification Info */}
-        <div className="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3 flex items-center justify-between text-xs text-slate-400 font-mono">
+        <div className="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3 flex items-center justify-between text-xs text-slate-300 font-mono">
           <div className="flex items-center gap-1.5">
             <MapPin className="w-4 h-4 text-emerald-400" />
             <span>
               GPS: {gpsLocation.lat.toFixed(4)}, {gpsLocation.lng.toFixed(4)} (±{gpsLocation.accuracy}m)
             </span>
           </div>
-          <span className="text-emerald-400 font-bold flex items-center gap-1">
+          <span className="text-emerald-300 font-semibold flex items-center gap-1">
             <ShieldCheck className="w-3.5 h-3.5" />
             Auto-Tagged
           </span>
@@ -1018,7 +1018,7 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
 
         {/* Action Confirm & Send Button */}
         {!isReadyForReading ? (
-          <div className="w-full font-black py-4 rounded-2xl bg-rose-950/70 border border-rose-800 text-rose-300 flex items-center justify-center gap-2 text-sm uppercase tracking-wider cursor-not-allowed">
+          <div className="w-full font-bold py-4 rounded-2xl bg-rose-950/70 border border-rose-800 text-rose-200 flex items-center justify-center gap-2 text-sm tracking-[0.01em] cursor-not-allowed">
             <Lock className="w-4 h-4 text-rose-400" />
             <span>Reading Prohibited (Deactivated by Admin)</span>
           </div>
@@ -1026,11 +1026,11 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
           <button
             type="submit"
             disabled={isSaving || isReadingInvalid || !currentReading}
-            className={`w-full font-black py-4 rounded-2xl shadow-xl flex items-center justify-center gap-2 text-sm uppercase tracking-wider transition active:scale-[0.98] ${
+            className={`w-full font-bold py-4 rounded-2xl shadow-xl flex items-center justify-center gap-2 text-base tracking-[0.01em] transition active:scale-[0.98] ${
               isReadingInvalid
-                ? 'bg-red-900/60 text-red-300 border border-red-700 cursor-not-allowed opacity-80'
+                ? 'bg-red-900/60 text-red-200 border border-red-700 cursor-not-allowed opacity-80'
                 : !currentReading
-                ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                ? 'bg-slate-800 text-slate-400 cursor-not-allowed'
                 : 'bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-slate-950 shadow-sky-500/20 cursor-pointer'
             }`}
           >

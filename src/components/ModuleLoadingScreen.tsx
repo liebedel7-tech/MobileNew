@@ -80,11 +80,11 @@ export const ModuleLoadingScreen: React.FC<ModuleLoadingScreenProps> = ({
 
             {/* Titles */}
             <div className="space-y-1">
-              <h2 className="text-sm font-bold text-white tracking-tight">
+              <h2 className="text-base font-bold text-white tracking-[0.005em]">
                 {processInfo.title || 'Loading Module...'}
               </h2>
               {processInfo.subtitle && (
-                <p className="text-xs text-slate-400 font-mono truncate px-1">
+                <p className="text-xs text-slate-300 font-mono truncate px-1">
                   {processInfo.subtitle}
                 </p>
               )}
