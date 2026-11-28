@@ -17,7 +17,7 @@ import { WDTBottomNav } from './components/WDTBottomNav';
 import { MobileFrameWrapper } from './components/MobileFrameWrapper';
 import { DownloadApkModal } from './components/DownloadApkModal';
 import { ScreenTransition } from './components/ScreenTransition';
-import { ModuleLoadingScreen, LoadingProcessInfo } from './components/ModuleLoadingScreen';
+import { MobileLoader, LoadingProcessInfo } from './components/MobileLoader';
 import { AppSplashScreen } from './components/AppSplashScreen';
 import { SwipeableAlertBanner, SwipeableModalCard, AnimatePresence } from './components/SwipeDismiss';
 
@@ -913,14 +913,12 @@ export function App() {
   if (activeScreen === 'landing') {
     return (
       <MobileFrameWrapper isMobileChassis={isMobileChassis}>
-        {/* Dynamic Module & Process Loading Screen */}
-        {loadingProcess && (
-          <ModuleLoadingScreen
-            processInfo={loadingProcess}
-            currentUser={currentUser}
-            onFinished={handleFinishLoadingProcess}
-          />
-        )}
+        {/* Dynamic Mobile Process Loader Overlay */}
+        <MobileLoader
+          visible={Boolean(loadingProcess)}
+          processInfo={loadingProcess}
+          onFinished={handleFinishLoadingProcess}
+        />
 
         <LandingScreen
           user={currentUser}
@@ -952,13 +950,11 @@ export function App() {
   if (!currentUser || activeScreen === 'login') {
     return (
       <MobileFrameWrapper isMobileChassis={isMobileChassis}>
-        {loadingProcess && (
-          <ModuleLoadingScreen
-            processInfo={loadingProcess}
-            currentUser={currentUser}
-            onFinished={handleFinishLoadingProcess}
-          />
-        )}
+        <MobileLoader
+          visible={Boolean(loadingProcess)}
+          processInfo={loadingProcess}
+          onFinished={handleFinishLoadingProcess}
+        />
 
         <LoginScreen 
           onLogin={handleLogin} 
@@ -981,14 +977,12 @@ export function App() {
 
   return (
     <MobileFrameWrapper isMobileChassis={isMobileChassis}>
-      {/* Dynamic Module & Process Loading Screen */}
-      {loadingProcess && (
-        <ModuleLoadingScreen
-          processInfo={loadingProcess}
-          currentUser={currentUser}
-          onFinished={handleFinishLoadingProcess}
-        />
-      )}
+      {/* Dynamic Mobile Process Loader Overlay */}
+      <MobileLoader
+        visible={Boolean(loadingProcess)}
+        processInfo={loadingProcess}
+        onFinished={handleFinishLoadingProcess}
+      />
 
       {/* Official Tagoloan Water District Navigation Bar - Hidden on Camera Viewfinder */}
       {activeScreen !== 'scan_meter' && (

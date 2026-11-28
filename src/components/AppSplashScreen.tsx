@@ -69,7 +69,7 @@ export const AppSplashScreen: React.FC<AppSplashScreenProps> = ({
 
         {/* Mobile Bouncing-Bar Loader */}
         <div className="pt-2">
-          <MobileLoader />
+          <MobileLoader visible inline />
         </div>
 
         {/* Minimalist Loading Bar */}
