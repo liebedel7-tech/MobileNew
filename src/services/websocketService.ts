@@ -81,11 +81,16 @@ class WebSocketServiceClass {
 
     // Auto-reconnect on network online event
     window.addEventListener('online', () => {
-      this.log('Network status changed: ONLINE. Re-establishing WebSocket link...');
-      if (!this.isExplicitlyClosed && this.status !== 'CONNECTED') {
-        this.reconnectAttempts = 0;
-        this.connect();
+      if (this.isExplicitlyClosed) return;
+      const isAlreadyActiveOrConnecting =
+        this.socket &&
+        (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING);
+      if (isAlreadyActiveOrConnecting) {
+        return;
       }
+      this.log('Network status changed: ONLINE. Re-establishing WebSocket link...');
+      this.reconnectAttempts = 0;
+      this.connect();
     });
 
     // Auto-reconnect when tab becomes active / visible again
@@ -173,6 +178,18 @@ class WebSocketServiceClass {
 
   private connect() {
     if (this.isExplicitlyClosed) {
+      return;
+    }
+
+    if (this.reconnectTimeoutId) {
+      clearTimeout(this.reconnectTimeoutId);
+      this.reconnectTimeoutId = null;
+    }
+
+    if (
+      this.socket &&
+      (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)
+    ) {
       return;
     }
 

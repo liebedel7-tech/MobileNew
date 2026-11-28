@@ -871,7 +871,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   </div>
                 </div>
 
-                {isLoadingLocations ? (
+                {isLoadingLocations && registeredReaders.length === 0 ? (
                   <div className="p-4 bg-white/[0.06] backdrop-blur-md rounded-xl text-xs sm:text-sm text-slate-300 flex items-center gap-2.5">
                     <RefreshCw className="w-4 h-4 text-sky-400 animate-spin shrink-0" />
                     <span>Syncing live route assignments with Tagoloan Water District...</span>

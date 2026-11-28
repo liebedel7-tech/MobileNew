@@ -940,7 +940,26 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
         `Camera 2-Stage Verified for Account ${selectedConsumer.accountNumber} (${selectedConsumer.name}). Reading: ${currentReading} m³, Consumption: ${bill.consumption} m³.`
       );
 
-      await SyncService.submitSingleReading(readingRecord).catch(() => {});
+      const syncRes = await SyncService.submitSingleReading(readingRecord).catch(() => null);
+      if (!syncRes?.centralForwarded) {
+        const isFlagged = Boolean(readingRecord.isAnomaly || readingRecord.meterCondition !== 'NORMAL' || readingRecord.consumption >= 20);
+        WebSocketService.send('READING_SUBMITTED_FOR_APPROVAL', {
+          readingId: readingRecord.id,
+          accountNumber: readingRecord.accountNumber,
+          consumerName: readingRecord.consumerName,
+          consumption: readingRecord.consumption,
+          amount: readingRecord.billCalculation.totalAmountDue,
+          readerName: currentUser?.name || 'Field Meter Reader',
+          reading: {
+            ...readingRecord,
+            presentReading: readingRecord.currentReading,
+            meterReaderName: currentUser?.name || 'Field Meter Reader',
+            route: readingRecord.barangay || 'Poblacion',
+            status: isFlagged ? 'flagged_abnormal' : 'pending',
+          },
+          timestamp: new Date().toISOString(),
+        });
+      }
 
       if (onReloadData) onReloadData();
 

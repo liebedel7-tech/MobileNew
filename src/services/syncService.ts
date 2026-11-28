@@ -142,20 +142,35 @@ export class SyncService {
    */
   static async submitSingleReading(reading: MeterReading): Promise<{
     success: boolean;
+    centralForwarded?: boolean;
     message: string;
     reading?: any;
   }> {
-    const readingPayload: MeterReading = {
+    const nowIso = new Date().toISOString();
+    const readingPayload: MeterReading & Record<string, any> = {
       ...reading,
       accountNumber: reading.accountNumber,
+      meterNumber: reading.meterNumber || reading.meterSerial,
+      meterSerial: reading.meterSerial || reading.meterNumber,
+      presentReading: reading.currentReading,
       currentReading: reading.currentReading,
       previousReading: reading.previousReading,
       consumption: reading.consumption,
       readerId: reading.readerId,
       readerName: reading.readerName,
+      meterReaderName: reading.readerName,
+      route: reading.barangay || reading.routeCode || 'Poblacion',
+      barangay: reading.barangay,
       readingDate: reading.readingDate,
+      submittedAt: nowIso,
+      billingPeriod: new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+      coordinates: reading.gpsCoordinates
+        ? { latitude: reading.gpsCoordinates.lat, longitude: reading.gpsCoordinates.lng, lat: reading.gpsCoordinates.lat, lng: reading.gpsCoordinates.lng }
+        : undefined,
       photoUrl: reading.photoUrl,
       remarks: reading.remarks,
+      notes: reading.remarks || 'Submitted via Tagoloan Mobile Field Terminal',
+      meterCondition: reading.meterCondition || 'NORMAL',
       status: 'PENDING_SYNC',
       approvalStatus: 'pending_approval',
     };
@@ -174,6 +189,7 @@ export class SyncService {
       );
       return {
         success: true,
+        centralForwarded: false,
         message: 'Saved to local offline queue (Pending Sync with Admin).',
         reading: readingPayload,
       };
@@ -198,23 +214,32 @@ export class SyncService {
           await this.refreshPendingCount();
           return {
             success: true,
+            centralForwarded: false,
             message: 'Saved to local offline queue (Pending Sync with Admin).',
             reading: readingPayload,
           };
         }
 
+        const centralConfirmed = data?.centralForwarded === true;
         await DatabaseHelper.saveReading({
           ...reading,
+          status: centralConfirmed ? 'SYNCED' : 'PENDING_SYNC',
           approvalStatus: 'pending_approval',
+          syncTimestamp: centralConfirmed ? nowIso : undefined,
         });
         await this.refreshPendingCount();
         await LoggerService.log(
-          'READING_DISPATCHED_ADMIN',
-          `Dispatched reading for Account #${reading.accountNumber} to Central Admin Dashboard for supervisor approval.`
+          centralConfirmed ? 'READING_DISPATCHED_ADMIN' : 'READING_QUEUED_CENTRAL_RETRY',
+          centralConfirmed
+            ? `Dispatched reading for Account #${reading.accountNumber} to Central Admin Dashboard for supervisor approval.`
+            : `Saved reading for Account #${reading.accountNumber} on mobile gateway; queued for Central Admin retry.`
         );
         return {
           success: true,
-          message: 'Reading submitted to Central Admin Dashboard. Status: Pending Approval.',
+          centralForwarded: centralConfirmed,
+          message: centralConfirmed
+            ? 'Reading submitted to Central Admin Dashboard. Status: Pending Approval.'
+            : 'Saved on mobile gateway. Retrying delivery to Central Admin Approval queue automatically.',
           reading: data.reading || readingPayload,
         };
       } else {
@@ -223,16 +248,18 @@ export class SyncService {
         await this.refreshPendingCount();
         return {
           success: true,
+          centralForwarded: false,
           message: 'Server unreachable: Saved to local offline queue.',
           reading: readingPayload,
         };
       }
-    } catch (err: any) {
+    } catch {
       // Safe fallback: queue reading locally in IndexedDB
       await DatabaseHelper.saveReading(readingPayload);
       await this.refreshPendingCount();
       return {
         success: true,
+        centralForwarded: false,
         message: 'Saved to local offline queue (Pending Sync with Admin).',
         reading: readingPayload,
       };
@@ -393,7 +420,12 @@ export class SyncService {
 
           if (uploadRes.ok) {
             const resData = await safeParseJson(uploadRes);
-            if (resData && (resData.success || resData.processedCount || resData.count || (resData.syncedIds && resData.syncedIds.length > 0))) {
+            if (
+              resData &&
+              !resData.isOfflineFallback &&
+              resData.centralForwarded !== false &&
+              (resData.success || resData.processedCount || resData.count || (resData.syncedIds && resData.syncedIds.length > 0))
+            ) {
               const syncedIds = (resData.syncedIds && Array.isArray(resData.syncedIds) && resData.syncedIds.length > 0)
                 ? resData.syncedIds
                 : pendingReadings.map((r) => r.id);

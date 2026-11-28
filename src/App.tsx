@@ -143,6 +143,52 @@ export function App() {
     lastSyncTime: null,
     pendingCount: 0,
   });
+  const consumersFpRef = useRef<string>('');
+  const readingsFpRef = useRef<string>('');
+  const auditLogsFpRef = useRef<string>('');
+
+  const commitConsumers = useCallback((nextConsumers: Consumer[]) => {
+    const fp =
+      nextConsumers.length === 0
+        ? 'empty'
+        : nextConsumers
+            .map(
+              (c) =>
+                `${c.id}|${c.accountNumber}|${c.status}|${c.meterStatus || ''}|${c.previousReading}|${c.isReadThisMonth ? 1 : 0}|${c.currentMonthReading?.currentReading ?? ''}`
+            )
+            .join(';');
+    if (fp !== consumersFpRef.current) {
+      consumersFpRef.current = fp;
+      setConsumers(nextConsumers);
+    }
+  }, []);
+
+  const commitReadings = useCallback((nextReadings: MeterReading[]) => {
+    const fp =
+      nextReadings.length === 0
+        ? 'empty'
+        : nextReadings
+            .map(
+              (r) =>
+                `${r.id}|${r.status}|${r.approvalStatus || ''}|${r.currentReading}|${r.readingDate}|${r.syncTimestamp || ''}`
+            )
+            .join(';');
+    if (fp !== readingsFpRef.current) {
+      readingsFpRef.current = fp;
+      setReadings(nextReadings);
+    }
+  }, []);
+
+  const commitAuditLogs = useCallback((nextLogs: AuditLog[]) => {
+    const fp =
+      nextLogs.length === 0
+        ? 'empty'
+        : `${nextLogs.length}:${nextLogs[0]?.id || ''}:${nextLogs[0]?.timestamp || ''}`;
+    if (fp !== auditLogsFpRef.current) {
+      auditLogsFpRef.current = fp;
+      setAuditLogs(nextLogs);
+    }
+  }, []);
 
   useEffect(() => {
     currentUserRef.current = currentUser;
@@ -225,9 +271,9 @@ export function App() {
         DatabaseHelper.getAllAuditLogs(),
       ]);
 
-      setConsumers(initialConsumers);
-      setReadings(allReadings);
-      setAuditLogs(allLogs);
+      commitConsumers(initialConsumers);
+      commitReadings(allReadings);
+      commitAuditLogs(allLogs);
 
       // Start Sync engine
       SyncService.init();
@@ -263,12 +309,12 @@ export function App() {
       const user = currentUserRef.current;
       if (user) {
         const routes = user.assignedRoutes || (user.zone ? [user.zone] : undefined);
-        DatabaseHelper.getConsumersForReader(routes).then(setConsumers);
+        DatabaseHelper.getConsumersForReader(routes).then(commitConsumers);
       } else {
-        setConsumers([]);
+        commitConsumers([]);
       }
-      DatabaseHelper.getAllReadings().then(setReadings);
-      DatabaseHelper.getAllAuditLogs().then(setAuditLogs);
+      DatabaseHelper.getAllReadings().then(commitReadings);
+      DatabaseHelper.getAllAuditLogs().then(commitAuditLogs);
     });
 
     // Subscribe to WebSocket status
@@ -279,8 +325,8 @@ export function App() {
     // Subscribe to WebSocket broadcast events
     const unsubscribeWSEvents = WebSocketService.subscribe((event) => {
       if (event.type === 'BATCH_SYNC_PROCESSED') {
-        DatabaseHelper.getAllReadings().then(setReadings).catch(() => {});
-        DatabaseHelper.getAllAuditLogs().then(setAuditLogs).catch(() => {});
+        DatabaseHelper.getAllReadings().then(commitReadings).catch(() => {});
+        DatabaseHelper.getAllAuditLogs().then(commitAuditLogs).catch(() => {});
       } else if (event.type === 'METER_STATUS_UPDATED') {
         const payload = event.payload;
         const newStatus = (payload.newStatus || '').toLowerCase();
@@ -533,10 +579,10 @@ export function App() {
       DatabaseHelper.getAllReadings(),
       DatabaseHelper.getAllAuditLogs(),
     ]);
-    setConsumers(c);
-    setReadings(r);
-    setAuditLogs(l);
-  }, [currentUser]);
+    commitConsumers(c);
+    commitReadings(r);
+    commitAuditLogs(l);
+  }, [currentUser, commitConsumers, commitReadings, commitAuditLogs]);
 
   // Unified Navigation with Process Loading Screen and WebSocket Dispatcher
   const navigateTo = (
@@ -960,34 +1006,36 @@ export function App() {
         />
       )}
 
-      {/* Real-time Administrator Event Alert Banner (Swipe-to-dismiss via framer-motion) */}
-      <AnimatePresence>
-        {currentUser && liveAdminAlert && activeScreen !== 'scan_meter' && (
-          <SwipeableAlertBanner
-            key={`${liveAdminAlert.type}-${liveAdminAlert.timestamp}`}
-            onDismiss={() => setLiveAdminAlert(null)}
-            showCloseButton
-            closeButtonClassName="p-1 hover:bg-white/10 rounded-lg text-white font-bold text-xs shrink-0 cursor-pointer"
-            className={`px-4 py-2.5 text-xs flex items-center justify-between gap-2 border-b shrink-0 z-30 ${
-              liveAdminAlert.type.includes('deactivated')
-                ? 'bg-rose-950/90 border-rose-800 text-rose-200'
-                : liveAdminAlert.type === 'id_issued'
-                ? 'bg-sky-950/90 border-sky-800 text-sky-200'
-                : 'bg-emerald-950/90 border-emerald-800 text-emerald-200'
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0 pr-2">
-              <span className={`w-2 h-2 rounded-full shrink-0 ${
-                liveAdminAlert.type.includes('deactivated') ? 'bg-rose-400' : 'bg-emerald-400'
-              }`} />
-              <div className="truncate">
-                <strong className="block text-white text-xs">{liveAdminAlert.title}</strong>
-                <span className="text-xs opacity-90 truncate block">{liveAdminAlert.message}</span>
+      {/* Real-time Administrator Event Alert Banner (Non-shifting overlay inside frame) */}
+      <div className="pointer-events-none absolute top-[calc(3.5rem+env(safe-area-inset-top)+0.5rem)] left-3 right-3 z-40">
+        <AnimatePresence>
+          {currentUser && liveAdminAlert && activeScreen !== 'scan_meter' && (
+            <SwipeableAlertBanner
+              key={`${liveAdminAlert.type}-${liveAdminAlert.timestamp}`}
+              onDismiss={() => setLiveAdminAlert(null)}
+              showCloseButton
+              closeButtonClassName="p-1 hover:bg-white/10 rounded-lg text-white font-bold text-xs shrink-0 cursor-pointer"
+              className={`pointer-events-auto px-4 py-2.5 text-xs flex items-center justify-between gap-2 rounded-xl border shadow-xl backdrop-blur-md ${
+                liveAdminAlert.type.includes('deactivated')
+                  ? 'bg-rose-950/95 border-rose-700/80 text-rose-200'
+                  : liveAdminAlert.type === 'id_issued'
+                  ? 'bg-sky-950/95 border-sky-700/80 text-sky-200'
+                  : 'bg-emerald-950/95 border-emerald-700/80 text-emerald-200'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0 pr-2">
+                <span className={`w-2 h-2 rounded-full shrink-0 ${
+                  liveAdminAlert.type.includes('deactivated') ? 'bg-rose-400' : 'bg-emerald-400'
+                }`} />
+                <div className="truncate">
+                  <strong className="block text-white text-xs">{liveAdminAlert.title}</strong>
+                  <span className="text-xs opacity-90 truncate block">{liveAdminAlert.message}</span>
+                </div>
               </div>
-            </div>
-          </SwipeableAlertBanner>
-        )}
-      </AnimatePresence>
+            </SwipeableAlertBanner>
+          )}
+        </AnimatePresence>
+      </div>
 
       {/* Main Dynamic View with Flutter Material 3 Screen Transitions */}
       <main

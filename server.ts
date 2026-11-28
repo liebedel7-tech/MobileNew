@@ -251,6 +251,19 @@ if (!process.env.VERCEL) {
             }));
           } else if (parsed.type === 'FIELD_READING_RECORDED') {
             broadcastWebSocketEvent('LIVE_READING_UPDATE', parsed.payload);
+          } else if (parsed.type === 'READING_SUBMITTED_FOR_APPROVAL' || parsed.type === 'reading:submitted') {
+            const rawReading = parsed.payload?.reading || (parsed.payload?.accountNumber ? parsed.payload : null);
+            const normalizedReading = rawReading ? toCentralReadingPayload(rawReading, 'mobile_ws') : null;
+            const normalizedReadings = Array.isArray(parsed.payload?.readings)
+              ? parsed.payload.readings.map((r: any) => toCentralReadingPayload(r, 'mobile_ws'))
+              : (normalizedReading ? [normalizedReading] : []);
+            const outboundPayload = {
+              ...(parsed.payload || {}),
+              ...(normalizedReading ? { reading: normalizedReading } : {}),
+              ...(normalizedReadings.length > 0 ? { readings: normalizedReadings } : {}),
+            };
+            broadcastWebSocketEvent('READING_SUBMITTED_FOR_APPROVAL', outboundPayload);
+            sendToCentralWebSocket('READING_SUBMITTED_FOR_APPROVAL', outboundPayload);
           } else if (parsed.type === 'FIELD_STAFF_ACTIVITY') {
             broadcastWebSocketEvent('STAFF_ACTIVITY_STREAM', parsed.payload);
           } else if (parsed.type === 'MODULE_NAVIGATION') {
@@ -740,6 +753,84 @@ let centralWsConnected = false;
 let centralWsReconnectTimer: NodeJS.Timeout | null = null;
 let centralWsPingTimer: NodeJS.Timeout | null = null;
 let centralWsAttempts = 0;
+
+function sendToCentralWebSocket(eventType: string, payload: any): boolean {
+  if (isCentralSyncDisabled() || process.env.VERCEL) return false;
+  if (!centralWsSocket || centralWsSocket.readyState !== WsClient.OPEN) return false;
+  try {
+    centralWsSocket.send(JSON.stringify({
+      type: eventType,
+      timestamp: new Date().toISOString(),
+      payload,
+    }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function toCentralReadingPayload(r: any, source: string = 'mobile_submit') {
+  const prev = Number(r?.previousReading ?? 0);
+  const curr = Number(r?.currentReading ?? r?.presentReading ?? r?.readingValue ?? 0);
+  const cons = r?.consumption !== undefined ? Number(r.consumption) : Math.max(0, curr - prev);
+  const rawStatus = String(r?.status || '').toLowerCase();
+  const rawApproval = String(r?.approvalStatus || '').toLowerCase();
+  const meterCond = String(r?.meterCondition || 'NORMAL').trim().toUpperCase();
+  const isFlagged = Boolean(r?.isAnomaly || (meterCond && meterCond !== 'NORMAL') || cons >= 20);
+
+  let centralStatus = isFlagged ? 'flagged_abnormal' : 'pending';
+  if (rawStatus === 'approved' || rawStatus === 'verified' || rawApproval === 'approved') {
+    centralStatus = 'verified';
+  } else if (rawStatus === 'rejected' || rawApproval === 'rejected') {
+    centralStatus = 'rejected';
+  }
+
+  const rawCoords = r?.coordinates || r?.gpsCoordinates || r?.gpsLocation;
+  const lat = typeof rawCoords === 'object' && rawCoords !== null
+    ? Number(rawCoords.latitude ?? rawCoords.lat ?? 8.5398)
+    : 8.5398;
+  const lng = typeof rawCoords === 'object' && rawCoords !== null
+    ? Number(rawCoords.longitude ?? rawCoords.lng ?? 124.7523)
+    : 124.7523;
+
+  const currentPeriod = new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const meterTag = r?.meterNumber || r?.meterSerial || 'MT-001';
+  const resolvedRoute = r?.route || r?.barangay || r?.zone || 'Poblacion';
+
+  return {
+    id: r?.id,
+    consumerId: r?.consumerId || r?.accountNumber,
+    accountNumber: r?.accountNumber || r?.consumerAccountNumber,
+    consumerName: r?.consumerName || r?.name || 'Account Holder',
+    meterNumber: meterTag,
+    meterSerial: r?.meterSerial || meterTag,
+    previousReading: prev,
+    presentReading: curr,
+    currentReading: curr,
+    consumption: cons,
+    readingDate: r?.readingDate || new Date().toISOString().split('T')[0],
+    submittedAt: r?.submittedAt || r?.receivedAt || new Date().toISOString(),
+    billingPeriod: r?.billingPeriod || currentPeriod,
+    readerId: r?.readerId || 'FIELD-STAFF',
+    readerName: r?.readerName || r?.meterReaderName || 'Field Reader',
+    meterReaderName: r?.readerName || r?.meterReaderName || 'Field Reader',
+    route: resolvedRoute,
+    barangay: r?.barangay || resolvedRoute,
+    status: centralStatus,
+    approvalStatus: rawApproval || 'pending_approval',
+    photoUrl: r?.photoUrl || r?.imageUrl || r?.meterImageUrl || r?.meterPhotoBase64 || '',
+    imageUrl: r?.photoUrl || r?.imageUrl || r?.meterImageUrl || '',
+    meterImageUrl: r?.photoUrl || r?.imageUrl || r?.meterImageUrl || '',
+    coordinates: { latitude: lat, longitude: lng, lat, lng },
+    gpsLocation: `${lat}, ${lng}`,
+    meterCondition: meterCond || 'NORMAL',
+    ...(r?.ocrConfidence !== undefined ? { ocrConfidence: Number(r.ocrConfidence) } : {}),
+    isAnomaly: isFlagged,
+    anomalyReason: r?.anomalyReason || (isFlagged ? 'High Usage / Condition Alert — Verify' : undefined),
+    mobileSyncSource: r?.mobileSyncSource || source,
+    notes: r?.remarks || r?.notes || 'Submitted via Tagoloan Mobile Field Terminal',
+  };
+}
 
 function connectCentralWebSocket() {
   if (isCentralSyncDisabled() || process.env.VERCEL) return;
@@ -2758,6 +2849,7 @@ app.post(['/api/readings/submit', '/api/sync/push', '/readings/submit', '/sync/p
         readingEntry = {
           ...existing,
           previousReading: authoritativePrev,
+          presentReading: curr,
           currentReading: curr,
           consumption: cons,
           isRollover,
@@ -2765,14 +2857,20 @@ app.post(['/api/readings/submit', '/api/sync/push', '/readings/submit', '/sync/p
           photoUrl: item.photoUrl || item.meterPhotoBase64 || existing.photoUrl,
           remarks: item.remarks !== undefined ? item.remarks : existing.remarks,
           meterCondition: item.meterCondition || existing.meterCondition || 'NORMAL',
+          isAnomaly: item.isAnomaly !== undefined ? item.isAnomaly : existing.isAnomaly,
+          anomalyReason: item.anomalyReason !== undefined ? item.anomalyReason : existing.anomalyReason,
+          ocrConfidence: item.ocrConfidence !== undefined ? item.ocrConfidence : existing.ocrConfidence,
+          barangay: item.barangay || existing.barangay,
+          route: item.route || item.barangay || item.zone || existing.route || 'Poblacion',
           readerId: item.readerId || existing.readerId || 'FIELD-STAFF',
           readerName: item.readerName || existing.readerName || 'Field Reader',
-          coordinates: item.coordinates || item.gpsLocation || existing.coordinates,
+          coordinates: item.coordinates || item.gpsCoordinates || item.gpsLocation || existing.coordinates,
           receivedAt: new Date().toISOString(),
           isUpdatedPending: true,
         };
         serverReadings[existingPendingIndex] = readingEntry;
       } else {
+        const resolvedRoute = item.route || item.barangay || item.zone || 'Poblacion';
         readingEntry = {
           id: item.id || `RDG-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
           consumerId: cId,
@@ -2781,18 +2879,25 @@ app.post(['/api/readings/submit', '/api/sync/push', '/readings/submit', '/sync/p
           meterSerial: meter || 'MTR-STD',
           meterNumber: item.meterNumber || meter || 'MT-001',
           previousReading: authoritativePrev,
+          presentReading: curr,
           currentReading: curr,
           consumption: cons,
           isRollover,
           readingDate: item.readingDate || new Date().toISOString().split('T')[0],
           readerId: item.readerId || 'FIELD-STAFF',
           readerName: item.readerName || 'Field Reader',
-          route: item.route || item.zone || 'Poblacion',
-          billingPeriod: item.billingPeriod || 'August 2026',
+          barangay: item.barangay || resolvedRoute,
+          route: resolvedRoute,
+          billingPeriod: item.billingPeriod || new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
           approvalStatus: 'pending_approval',
           status: 'PENDING_APPROVAL',
+          meterCondition: item.meterCondition || 'NORMAL',
+          remarks: item.remarks || item.notes || '',
+          isAnomaly: Boolean(item.isAnomaly),
+          anomalyReason: item.anomalyReason,
+          ocrConfidence: item.ocrConfidence,
           photoUrl: item.photoUrl || item.meterPhotoBase64 || '',
-          coordinates: item.coordinates || item.gpsLocation || { lat: 8.5398, lng: 124.7523 },
+          coordinates: item.coordinates || item.gpsCoordinates || item.gpsLocation || { lat: 8.5398, lng: 124.7523 },
           receivedAt: new Date().toISOString(),
         };
         serverReadings.push(readingEntry);
@@ -2812,28 +2917,51 @@ app.post(['/api/readings/submit', '/api/sync/push', '/readings/submit', '/sync/p
           currentMonthReading: readingEntry,
         };
       }
-
-      // Broadcast WebSocket update
-      broadcastWebSocketEvent('READING_SUBMITTED_FOR_APPROVAL', {
-        reading: readingEntry,
-        timestamp: new Date().toISOString(),
-      });
     });
+
+    const centralReadings = saved.map((r) => toCentralReadingPayload(r, 'mobile_submit'));
+
+    // Broadcast WebSocket update using Central-compatible pending/flagged_abnormal status
+    if (centralReadings.length > 0) {
+      const wsPayload = {
+        reading: centralReadings[0],
+        readings: centralReadings,
+        message: `Submitted ${centralReadings.length} reading(s) for Admin Approval.`,
+        timestamp: new Date().toISOString(),
+      };
+      broadcastWebSocketEvent('READING_SUBMITTED_FOR_APPROVAL', wsPayload);
+      if (!isTestMode) {
+        sendToCentralWebSocket('READING_SUBMITTED_FOR_APPROVAL', wsPayload);
+        sendToCentralWebSocket('reading:submitted', wsPayload);
+      }
+    }
 
     // Forward submitted reading(s) upstream to Tagoloan Water District Central System
     let centralForwarded = false;
-    if (!isTestMode && !isCentralSyncDisabled()) {
-      try {
-        const centralUrl = getCentralApiUrl();
-        const upstreamRes = await fetch(`${centralUrl}/api/readings/submit`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify(saved.length === 1 ? saved[0] : { readings: saved }),
-          signal: AbortSignal.timeout(6000),
-        });
-        centralForwarded = upstreamRes.ok;
-      } catch {
-        centralForwarded = false;
+    if (!isTestMode && !isCentralSyncDisabled() && centralReadings.length > 0) {
+      const centralUrl = getCentralApiUrl();
+      const bodyPayload = centralReadings.length === 1
+        ? JSON.stringify(centralReadings[0])
+        : JSON.stringify({ readings: centralReadings });
+      const endpoints = centralReadings.length === 1
+        ? [`${centralUrl}/api/readings/submit`, `${centralUrl}/api/readings`]
+        : [`${centralUrl}/api/readings/batch`, `${centralUrl}/api/readings/submit`];
+
+      for (const endpoint of endpoints) {
+        try {
+          const upstreamRes = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: bodyPayload,
+            signal: AbortSignal.timeout(10000),
+          });
+          if (upstreamRes.ok) {
+            centralForwarded = true;
+            break;
+          }
+        } catch {
+          // Try fallback endpoint
+        }
       }
     }
 
@@ -2891,6 +3019,7 @@ app.post(['/api/readings/batch', '/readings/batch'], async (req, res) => {
           readingRecord = {
             ...serverReadings[existingPendingIndex],
             previousReading: authoritativePrev,
+            presentReading: curr,
             currentReading: curr,
             consumption: cons,
             isRollover,
@@ -2904,10 +3033,14 @@ app.post(['/api/readings/batch', '/readings/batch'], async (req, res) => {
         } else {
           readingRecord = {
             ...reading,
+            id: reading.id || `RDG-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
             previousReading: authoritativePrev,
+            presentReading: curr,
             currentReading: curr,
             consumption: cons,
             isRollover,
+            approvalStatus: reading.approvalStatus || 'pending_approval',
+            status: reading.status && reading.status !== 'PENDING_SYNC' ? reading.status : 'PENDING_APPROVAL',
             receivedAt: new Date().toISOString(),
             serverVerified: true,
             batchId: batchId || `BATCH-${Date.now()}`,
@@ -2915,7 +3048,7 @@ app.post(['/api/readings/batch', '/readings/batch'], async (req, res) => {
           serverReadings.push(readingRecord);
         }
 
-        processed.push(reading.id || reading.accountNumber);
+        processed.push(readingRecord.id || reading.accountNumber);
         processedRecords.push(readingRecord);
 
         // Keep consumer on track
@@ -2935,20 +3068,40 @@ app.post(['/api/readings/batch', '/readings/batch'], async (req, res) => {
       }
     });
 
+    const centralBatch = processedRecords.map((r) => toCentralReadingPayload(r, 'batch_sync'));
+
     // Forward batch upstream to Tagoloan Water District Central System
     let centralForwarded = false;
-    if (!isTestMode && !isCentralSyncDisabled() && processedRecords.length > 0) {
+    if (!isTestMode && !isCentralSyncDisabled() && centralBatch.length > 0) {
+      const centralUrl = getCentralApiUrl();
       try {
-        const centralUrl = getCentralApiUrl();
         const upstreamRes = await fetch(`${centralUrl}/api/readings/batch`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify({ readings: processedRecords, readerId, batchId }),
-          signal: AbortSignal.timeout(7000),
+          body: JSON.stringify({ readings: centralBatch, readerId, batchId }),
+          signal: AbortSignal.timeout(10000),
         });
         centralForwarded = upstreamRes.ok;
       } catch {
         centralForwarded = false;
+      }
+
+      if (!centralForwarded) {
+        let allIndivOk = true;
+        for (const item of centralBatch) {
+          try {
+            const singleRes = await fetch(`${centralUrl}/api/readings`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+              body: JSON.stringify(item),
+              signal: AbortSignal.timeout(8000),
+            });
+            if (!singleRes.ok) allIndivOk = false;
+          } catch {
+            allIndivOk = false;
+          }
+        }
+        centralForwarded = allIndivOk;
       }
     }
 
@@ -2962,7 +3115,7 @@ app.post(['/api/readings/batch', '/readings/batch'], async (req, res) => {
       deviceInfo: req.headers['user-agent'] || 'Field Mobile Device',
     });
 
-    // Broadcast WebSocket update to all active devices
+    // Broadcast WebSocket updates to active mobile peers and Central bridge
     broadcastWebSocketEvent('BATCH_SYNC_PROCESSED', {
       readerId: readerId || 'WDT-FIELD',
       batchId: batchId || `BATCH-${Date.now()}`,
@@ -2970,6 +3123,17 @@ app.post(['/api/readings/batch', '/readings/batch'], async (req, res) => {
       totalServerReadings: serverReadings.length,
       timestamp: new Date().toISOString(),
     });
+    if (!isTestMode && centralBatch.length > 0) {
+      const batchPayload = {
+        readings: centralBatch,
+        reading: centralBatch[0],
+        batchId: batchId || `BATCH-${Date.now()}`,
+        message: `Batch sync: ${centralBatch.length} reading(s) queued for Admin Approval.`,
+        timestamp: new Date().toISOString(),
+      };
+      broadcastWebSocketEvent('READINGS_BATCH_SYNCED', batchPayload);
+      sendToCentralWebSocket('READINGS_BATCH_SYNCED', batchPayload);
+    }
 
     res.json({
       success: true,

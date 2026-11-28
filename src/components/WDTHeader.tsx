@@ -100,11 +100,11 @@ export const WDTHeader: React.FC<WDTHeaderProps> = ({
               ? { duration: 1.1, repeat: Infinity, ease: 'easeInOut' }
               : { duration: 0.15 }
           }
-          className={`h-8 sm:h-9 px-2 sm:px-2.5 rounded-lg border flex items-center gap-1.5 text-[11px] font-bold transition-colors shrink-0 ${
+          className={`h-8 sm:h-9 min-w-[78px] justify-center px-2 sm:px-2.5 rounded-lg border flex items-center gap-1.5 text-[11px] font-bold transition-colors shrink-0 ${
             isOffline
               ? 'bg-slate-800/90 border-slate-700 text-slate-400'
               : isSyncing
-              ? 'bg-sky-950/90 border-sky-500/70 text-sky-300 animate-pulse'
+              ? 'bg-sky-950/90 border-sky-500/70 text-sky-300'
               : 'bg-emerald-950/70 border-emerald-700/70 text-emerald-300'
           }`}
         >

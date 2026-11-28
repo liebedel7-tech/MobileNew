@@ -359,7 +359,10 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
           newReading.approvedAt = syncResult.reading.approvedAt;
           newReading.approvedBy = syncResult.reading.approvedBy;
           setSendFeedback('✓ Reading verified & APPROVED by Admin! Baseline updated.');
+        } else if (syncResult.centralForwarded === false) {
+          setSendFeedback('Saved on device & mobile gateway. Retrying delivery to Central Admin Approval queue.');
         } else {
+          newReading.status = 'SYNCED';
           setSendFeedback('Reading successfully transmitted to Central Admin for review & approval.');
         }
       } else {
@@ -367,16 +370,27 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
         setSendFeedback('Recorded locally in encrypted storage. Queued for automatic admin sync.');
       }
 
-      // Notify Central Admin via live WebSocket channel
-      WebSocketService.send('READING_SUBMITTED_FOR_APPROVAL', {
-        readingId: newReading.id,
-        accountNumber: newReading.accountNumber,
-        consumerName: newReading.consumerName,
-        consumption: newReading.consumption,
-        amount: newReading.billCalculation.totalAmountDue,
-        readerName: user?.name || 'Field Staff',
-        timestamp: now.toISOString(),
-      });
+      // Notify Central Admin via live WebSocket channel with full reading object if server didn't already forward
+      if (!syncResult.centralForwarded) {
+        const isFlagged = Boolean(newReading.isAnomaly || newReading.meterCondition !== 'NORMAL' || newReading.consumption >= 20);
+        WebSocketService.send('READING_SUBMITTED_FOR_APPROVAL', {
+          readingId: newReading.id,
+          accountNumber: newReading.accountNumber,
+          consumerName: newReading.consumerName,
+          consumption: newReading.consumption,
+          amount: newReading.billCalculation.totalAmountDue,
+          readerName: user?.name || 'Field Staff',
+          reading: {
+            ...newReading,
+            meterNumber: consumer.meterNumber || newReading.meterSerial,
+            presentReading: newReading.currentReading,
+            meterReaderName: user?.name || 'Field Staff',
+            route: newReading.barangay || 'Poblacion',
+            status: isFlagged ? 'flagged_abnormal' : 'pending',
+          },
+          timestamp: now.toISOString(),
+        });
+      }
     } catch {
       setSendSuccess(true);
       setSendFeedback('Saved securely to handheld database. Ready for sync.');
@@ -405,20 +419,32 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
             approvedBy: result.reading.approvedBy,
           } : null);
           setSendFeedback('✓ Reading has been officially APPROVED by Admin! Baseline updated.');
+        } else if (result.centralForwarded === false) {
+          setSendFeedback('Saved locally & retrying Central Admin Approval queue...');
         } else {
           setSendFeedback('Reading successfully submitted to Central Admin Dashboard for review & approval.');
         }
         
-        // Notify via WebSocket
-        WebSocketService.send('READING_SUBMITTED_FOR_APPROVAL', {
-          readingId: savedReading.id,
-          accountNumber: savedReading.accountNumber,
-          consumerName: savedReading.consumerName,
-          consumption: savedReading.consumption,
-          amount: savedReading.billCalculation.totalAmountDue,
-          readerName: user?.name || 'Field Staff',
-          timestamp: new Date().toISOString(),
-        });
+        if (!result.centralForwarded) {
+          const isFlagged = Boolean(savedReading.isAnomaly || savedReading.meterCondition !== 'NORMAL' || savedReading.consumption >= 20);
+          WebSocketService.send('READING_SUBMITTED_FOR_APPROVAL', {
+            readingId: savedReading.id,
+            accountNumber: savedReading.accountNumber,
+            consumerName: savedReading.consumerName,
+            consumption: savedReading.consumption,
+            amount: savedReading.billCalculation.totalAmountDue,
+            readerName: user?.name || 'Field Staff',
+            reading: {
+              ...savedReading,
+              meterNumber: consumer.meterNumber || savedReading.meterSerial,
+              presentReading: savedReading.currentReading,
+              meterReaderName: user?.name || 'Field Staff',
+              route: savedReading.barangay || 'Poblacion',
+              status: isFlagged ? 'flagged_abnormal' : 'pending',
+            },
+            timestamp: new Date().toISOString(),
+          });
+        }
       } else {
         setSendFeedback(result.message || 'Queued locally in offline database.');
       }
@@ -847,7 +873,6 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
               onChange={(e) => setCurrentReading(cleanOdometerInput(e.target.value))}
               placeholder={formatOdometerReading(prevReading)}
               required
-              autoFocus
               className={`w-full bg-slate-950 border-2 rounded-2xl py-3.5 px-4 text-3xl font-black text-center tracking-widest font-mono focus:outline-none transition shadow-inner ${
                 isReadingInvalid
                   ? 'border-red-500 text-red-400 focus:border-red-400'
