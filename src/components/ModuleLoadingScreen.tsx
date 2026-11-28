@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { ActiveScreen, StaffUser } from '../types';
 import { OfficialLogo } from './OfficialLogo';
+import { MobileLoader } from './MobileLoader';
 
 export interface LoadingProcessInfo {
   type: 'module_transition' | 'batch_sync' | 'save_reading' | 'ocr_scan' | 'reset_database' | 'login' | 'logout';
@@ -70,12 +70,10 @@ export const ModuleLoadingScreen: React.FC<ModuleLoadingScreenProps> = ({
             transition={{ duration: shouldReduceMotion ? 0 : 0.18, ease: [0.16, 1, 0.3, 1] }}
             className="w-full max-w-xs bg-slate-900/95 border border-slate-800 rounded-2xl p-5 shadow-2xl space-y-3.5 text-center"
           >
-            {/* Logo & Spinner */}
-            <div className="flex justify-center items-center relative py-1">
+            {/* Logo & Mobile Loader */}
+            <div className="flex flex-col items-center justify-center gap-3 py-1">
               <OfficialLogo size="sm" />
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <Loader2 className="w-11 h-11 text-sky-400 animate-spin opacity-50" />
-              </div>
+              <MobileLoader />
             </div>
 
             {/* Titles */}

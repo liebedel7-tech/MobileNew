@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { OfficialLogo } from './OfficialLogo';
+import { MobileLoader } from './MobileLoader';
 import { APP_OFFICIAL_TITLE } from '../constants/branding';
 
 interface AppSplashScreenProps {
@@ -66,8 +67,13 @@ export const AppSplashScreen: React.FC<AppSplashScreenProps> = ({
           </h1>
         </div>
 
+        {/* Mobile Bouncing-Bar Loader */}
+        <div className="pt-2">
+          <MobileLoader />
+        </div>
+
         {/* Minimalist Loading Bar */}
-        <div className="w-56 space-y-2 pt-3">
+        <div className="w-56 space-y-2 pt-1">
           <div className="h-2 w-full bg-[#030e24] rounded-full overflow-hidden border border-sky-900/60 shadow-inner">
             <div
               className="h-full bg-sky-500 rounded-full transition-all duration-300 ease-out"
