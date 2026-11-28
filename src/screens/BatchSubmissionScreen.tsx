@@ -185,13 +185,13 @@ export const BatchSubmissionScreen: React.FC<BatchSubmissionScreenProps> = ({
                       {reading.consumerName}
                     </h4>
                     <div className="flex items-center gap-1.5 text-xs text-slate-300 font-mono flex-wrap">
-                      <span className="text-sky-300 font-semibold">{reading.accountNumber}</span>
+                      <span className="text-sky-200 font-bold">{reading.accountNumber}</span>
                       <span aria-hidden="true" className="text-slate-500">·</span>
                       <span className="tabular-nums">
-                        {formatOdometerReading(reading.previousReading)} → {formatOdometerReading(reading.currentReading)}
+                        {formatOdometerReading(reading.previousReading)} → <strong className="font-bold text-sky-200">{formatOdometerReading(reading.currentReading)}</strong>
                       </span>
                       <span aria-hidden="true" className="text-slate-500">·</span>
-                      <span className="text-emerald-400 font-semibold tabular-nums">+{reading.consumption} cu.m.</span>
+                      <span className="text-emerald-400 font-bold tabular-nums">+{reading.consumption} cu.m.</span>
                     </div>
                   </div>
 
@@ -220,11 +220,13 @@ export const BatchSubmissionScreen: React.FC<BatchSubmissionScreenProps> = ({
                       {reading.consumerName}
                     </h4>
                     <div className="flex items-center gap-1.5 text-xs text-slate-300 font-mono flex-wrap">
-                      <span className="text-sky-300 font-semibold">{reading.accountNumber}</span>
+                      <span className="text-sky-200 font-bold">{reading.accountNumber}</span>
+                      <span aria-hidden="true" className="text-slate-500">·</span>
+                      <span className="tabular-nums font-bold text-sky-200">{formatOdometerReading(reading.currentReading)} cu.m.</span>
                       <span aria-hidden="true" className="text-slate-500">·</span>
                       <span>{reading.readingDate}</span>
                       <span aria-hidden="true" className="text-slate-500">·</span>
-                      <span className="text-emerald-400 font-semibold tabular-nums">+{reading.consumption} cu.m.</span>
+                      <span className="text-emerald-400 font-bold tabular-nums">+{reading.consumption} cu.m.</span>
                     </div>
                   </div>
 

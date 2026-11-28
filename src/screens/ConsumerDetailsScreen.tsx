@@ -115,7 +115,7 @@ export const ConsumerDetailsScreen: React.FC<ConsumerDetailsScreenProps> = ({
             {consumer.name}
           </h2>
           <div className="flex items-center gap-1.5 flex-wrap text-xs sm:text-sm text-slate-300">
-            <span className="font-mono font-semibold text-sky-300">{consumer.accountNumber}</span>
+            <span className="font-mono font-bold text-sky-200">{consumer.accountNumber}</span>
             <span aria-hidden="true" className="text-slate-500">·</span>
             <span>{consumer.category}</span>
             <span aria-hidden="true" className="text-slate-500">·</span>
@@ -169,7 +169,7 @@ export const ConsumerDetailsScreen: React.FC<ConsumerDetailsScreenProps> = ({
             {latestRecorded && (
               <div className="flex items-center justify-between gap-2 text-xs text-slate-400 pt-1">
                 <span>
-                  Active baseline: <strong className="font-mono text-slate-200">{formatOdometerReading(latestRecorded.currentReading)} cu.m.</strong>
+                  Active baseline: <strong className="font-mono font-bold text-white">{formatOdometerReading(latestRecorded.currentReading)} cu.m.</strong>
                 </span>
                 <button
                   type="button"
@@ -258,7 +258,7 @@ export const ConsumerDetailsScreen: React.FC<ConsumerDetailsScreenProps> = ({
 
             <div className="min-w-0 px-1.5 flex flex-col items-center">
               <span className="text-xs font-sans font-medium text-sky-300">Present</span>
-              <span className="text-[15px] sm:text-base font-bold text-sky-300 tabular-nums mt-0.5">
+              <span className="text-[15px] sm:text-base font-extrabold text-sky-200 tabular-nums mt-0.5">
                 {formatOdometerReading(displayedCurrentReading.currentReading)}
               </span>
             </div>
@@ -376,7 +376,7 @@ export const ConsumerDetailsScreen: React.FC<ConsumerDetailsScreenProps> = ({
                     </div>
                     <div className="min-w-0 px-1.5 flex flex-col justify-center">
                       <span className="text-xs font-sans font-medium text-sky-300">Present</span>
-                      <span className="text-[15px] font-bold text-sky-300 tabular-nums mt-0.5">
+                      <span className="text-[15px] font-extrabold text-sky-200 tabular-nums mt-0.5">
                         {formatOdometerReading(reading.currentReading)}
                       </span>
                     </div>

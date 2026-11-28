@@ -81,7 +81,7 @@ const ConsumerDirectoryCard: React.FC<ConsumerCardProps> = React.memo(
               {consumer.name}
             </h3>
             <div className="flex items-center gap-1.5 text-xs text-slate-300 flex-wrap">
-              <span className="font-mono font-semibold text-sky-300">{consumer.accountNumber}</span>
+              <span className="font-mono font-bold text-sky-200">{consumer.accountNumber}</span>
               <span aria-hidden="true" className="text-slate-500">·</span>
               <span className="font-mono">Seq #{consumer.sequenceNo}</span>
               <span aria-hidden="true" className="text-slate-500">·</span>
@@ -158,7 +158,7 @@ const ConsumerDirectoryCard: React.FC<ConsumerCardProps> = React.memo(
             </span>
             <span
               className={`text-[15px] sm:text-base tabular-nums mt-0.5 ${
-                hasRecordedReading ? 'font-bold text-sky-300' : 'text-slate-400 font-medium'
+                hasRecordedReading ? 'font-extrabold text-sky-200' : 'text-slate-400 font-medium'
               }`}
             >
               {activeReading

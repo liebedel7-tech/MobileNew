@@ -1111,7 +1111,7 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
                   <span className="text-xs bg-sky-950 text-sky-300 border border-sky-700 px-1.5 py-0.5 rounded font-mono font-bold">
                     TAG #{identifiedTagNumber || selectedConsumer.meterNumber || selectedConsumer.meterSerial}
                   </span>
-                  <span className="text-xs text-slate-400 font-mono truncate">
+                  <span className="text-xs text-slate-200 font-mono font-bold truncate">
                     Acc #{selectedConsumer.accountNumber}
                   </span>
                 </div>
@@ -1470,7 +1470,7 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
                 <span className="text-xs text-slate-300 font-medium block">Account No.</span>
-                <span className="font-mono font-bold text-white text-sm block truncate mt-0.5 tabular-nums">
+                <span className="font-mono font-extrabold text-sky-200 text-sm block truncate mt-0.5 tabular-nums">
                   {selectedConsumer.accountNumber}
                 </span>
               </div>
@@ -1612,7 +1612,7 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
             <div className="bg-slate-950 p-3 rounded-xl border border-emerald-500/40 space-y-2 text-xs sm:text-sm">
               <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
                 <div>
-                  <span className="text-xs text-emerald-400 font-bold block">
+                  <span className="text-xs text-sky-200 font-mono font-bold block">
                     ACCOUNT #{lastSubmittedReading.accountNumber}
                   </span>
                   <span className="font-bold text-white text-sm">{lastSubmittedReading.consumerName}</span>
@@ -1629,11 +1629,11 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
                 </div>
                 <div className="flex items-center justify-between text-slate-300">
                   <span className="text-xs uppercase font-semibold text-slate-400">PRESENT READING</span>
-                  <span className="font-bold text-sky-300">{formatOdometerReading(lastSubmittedReading.currentReading)} cu.m.</span>
+                  <span className="font-extrabold text-sky-200 tabular-nums">{formatOdometerReading(lastSubmittedReading.currentReading)} cu.m.</span>
                 </div>
                 <div className="flex items-center justify-between pt-1.5 border-t border-slate-800">
                   <span className="text-xs uppercase font-bold text-emerald-400">CONSUMPTION</span>
-                  <span className="font-black text-emerald-400 text-sm">+{lastSubmittedReading.consumption} cu.m.</span>
+                  <span className="font-extrabold text-emerald-400 text-sm tabular-nums">+{lastSubmittedReading.consumption} cu.m.</span>
                 </div>
               </div>
             </div>

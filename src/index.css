@@ -22,7 +22,7 @@ table,
   border-collapse: separate;
   border-spacing: 0;
   background-color: #0b1120 !important; /* deep slate-950 */
-  color: #cbd5e1 !important; /* slate-300 */
+  color: #e2e8f0 !important; /* slate-200 high-contrast daylight legibility */
 }
 
 /* Table Headers */
@@ -87,7 +87,7 @@ td,
 .data-table td,
 table td {
   border-bottom: 1px solid #1e293b !important;
-  color: #cbd5e1;
+  color: #e2e8f0;
   background-color: transparent;
 }
 
@@ -145,7 +145,7 @@ body {
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-size: 1rem; /* 16px mobile-first legible baseline */
   line-height: 1.55;
-  color: #f8fafc;
+  color: #e2e8f0;
   letter-spacing: 0.012em; /* Optical compensation for light-on-dark phone screens */
   font-feature-settings: 'kern' 1, 'liga' 1, 'calt' 1;
 }

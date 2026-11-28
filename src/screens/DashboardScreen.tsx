@@ -322,7 +322,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               >
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-2 text-xs font-mono text-slate-300">
-                    <span className="text-sky-300 font-semibold">{consumer.accountNumber}</span>
+                    <span className="text-sky-200 font-bold">{consumer.accountNumber}</span>
                     <span aria-hidden="true" className="text-slate-500">·</span>
                     <span>Seq #{consumer.sequenceNo}</span>
                   </div>
@@ -446,7 +446,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                         {reading.consumerName}
                       </h4>
                       <div className="flex items-center gap-1.5 text-xs text-slate-300">
-                        <span className="font-mono font-semibold text-sky-300">{reading.accountNumber}</span>
+                        <span className="font-mono font-bold text-sky-200">{reading.accountNumber}</span>
                         <span aria-hidden="true" className="text-slate-500">·</span>
                         <span className="font-mono truncate">{reading.meterSerial}</span>
                       </div>
@@ -489,7 +489,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                       <span className="text-xs font-sans font-medium text-sky-300">
                         Present
                       </span>
-                      <span className="text-[15px] font-bold text-sky-300 tabular-nums mt-0.5">
+                      <span className="text-[15px] font-extrabold text-sky-200 tabular-nums mt-0.5">
                         {formatOdometerReading(reading.currentReading)}
                       </span>
                     </div>

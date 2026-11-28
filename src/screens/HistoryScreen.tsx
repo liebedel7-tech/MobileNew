@@ -102,7 +102,7 @@ export const ReadingHistoryRow: React.FC<ReadingHistoryRowProps> = React.memo(
               {reading.consumerName}
             </h4>
             <div className="flex items-center gap-1.5 text-xs text-slate-300 flex-wrap">
-              <span className="font-mono font-semibold text-sky-300">{reading.accountNumber}</span>
+              <span className="font-mono font-bold text-sky-200">{reading.accountNumber}</span>
               <span aria-hidden="true" className="text-slate-500">·</span>
               <span className="font-mono text-slate-200">{reading.meterSerial}</span>
               <span aria-hidden="true" className="text-slate-500">·</span>
@@ -149,7 +149,7 @@ export const ReadingHistoryRow: React.FC<ReadingHistoryRowProps> = React.memo(
             <span className="text-xs font-sans font-medium text-sky-300">
               Present
             </span>
-            <span className="text-[15px] sm:text-base font-bold text-sky-300 tabular-nums mt-0.5">
+            <span className="text-[15px] sm:text-base font-extrabold text-sky-200 tabular-nums mt-0.5">
               {formatOdometerReading(reading.currentReading)}
             </span>
           </div>

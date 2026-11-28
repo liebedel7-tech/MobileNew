@@ -538,7 +538,7 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
           <div className="bg-slate-950/80 border border-slate-800/90 rounded-2xl p-4 text-left space-y-3">
             <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
               <div>
-                <span className="font-mono text-xs font-semibold text-sky-300">
+                <span className="font-mono text-xs sm:text-sm font-bold text-sky-200">
                   {consumer.accountNumber}
                 </span>
                 <h3 className="font-bold text-base text-white mt-0.5">{consumer.name}</h3>
@@ -563,7 +563,7 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
                 <span className="font-medium text-slate-300">
                   Present Reading
                 </span>
-                <span className="font-mono font-bold text-sky-300 text-sm sm:text-base tabular-nums">
+                <span className="font-mono font-extrabold text-sky-200 text-sm sm:text-base tabular-nums">
                   {formatOdometerReading(savedReading.currentReading)} cu.m.
                 </span>
               </div>
@@ -723,7 +723,7 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
       {/* Consumer Profile Card */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-md">
         <div className="flex items-center justify-between mb-1">
-          <span className="font-mono text-xs sm:text-sm font-semibold text-sky-300">
+          <span className="font-mono text-xs sm:text-sm font-bold text-sky-200">
             {consumer.accountNumber}
           </span>
           <span className="text-xs font-semibold text-amber-300">
@@ -917,8 +917,8 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
               <span className="font-medium text-slate-300">
                 Present Reading
               </span>
-              <span className={`font-mono font-bold text-sm sm:text-base tabular-nums ${
-                isReadingInvalid ? 'text-red-400' : 'text-sky-300'
+              <span className={`font-mono font-extrabold text-sm sm:text-base tabular-nums ${
+                isReadingInvalid ? 'text-red-400' : 'text-sky-200'
               }`}>
                 {currentReading !== '' ? `${formatOdometerReading(numReading)} cu.m.` : '—'}
               </span>
