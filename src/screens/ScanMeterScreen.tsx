@@ -84,7 +84,10 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
   // Camera state & stream configuration
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const nativeCameraInputRef = useRef<HTMLInputElement>(null);
+  const cameraStartTokenRef = useRef<number>(0);
   const [cameraActive, setCameraActive] = useState(false);
+  const [isStartingCamera, setIsStartingCamera] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [torchOn, setTorchOn] = useState(false);
@@ -261,97 +264,247 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
     }
   }, []);
 
-  // High-Quality Camera initialization with auto-focus & exposure constraints
-  const startCamera = async (facing: 'environment' | 'user' = facingMode) => {
-    try {
-      setCameraError(null);
+  const stopActiveCameraStream = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {}
+      });
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      try {
+        videoRef.current.pause();
+        videoRef.current.srcObject = null;
+      } catch {}
+    }
+  }, []);
 
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((track) => track.stop());
-        streamRef.current = null;
+  const requestUserMediaWithLegacyFallback = (
+    constraints: MediaStreamConstraints
+  ): Promise<MediaStream> => {
+    if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+      return navigator.mediaDevices.getUserMedia(constraints);
+    }
+    const legacyGetUserMedia =
+      (navigator as any).getUserMedia ||
+      (navigator as any).webkitGetUserMedia ||
+      (navigator as any).mozGetUserMedia ||
+      (navigator as any).msGetUserMedia;
+
+    if (!legacyGetUserMedia) {
+      return Promise.reject(Object.assign(new Error('getUserMedia unavailable'), { name: 'NotSupportedError' }));
+    }
+
+    return new Promise((resolve, reject) => {
+      legacyGetUserMedia.call(navigator, constraints, resolve, reject);
+    });
+  };
+
+  // Cross-device Camera initialization with progressive constraints, deviceId fallback & non-blocking tuning
+  const startCamera = useCallback(async (facing: 'environment' | 'user' = facingMode) => {
+    const startToken = ++cameraStartTokenRef.current;
+    setIsStartingCamera(true);
+    setCameraError(null);
+    setTorchOn(false);
+
+    try {
+      stopActiveCameraStream();
+      // Give Android/iOS camera HAL a short moment to release hardware locks before reopening
+      await new Promise((r) => setTimeout(r, 120));
+      if (startToken !== cameraStartTokenRef.current) return;
+
+      if (typeof window !== 'undefined' && window.isSecureContext === false) {
+        setCameraActive(false);
+        setCameraError(
+          'Live camera preview requires a secure HTTPS connection. Tap "Phone Camera App" below to snap a meter photo directly.'
+        );
+        return;
       }
 
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        let stream: MediaStream | null = null;
-        
+      const hasMediaApi =
+        Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) ||
+        Boolean(
+          (navigator as any).getUserMedia ||
+            (navigator as any).webkitGetUserMedia ||
+            (navigator as any).mozGetUserMedia
+        );
+
+      if (!hasMediaApi) {
+        setCameraActive(false);
+        setCameraError(
+          'Live camera preview is blocked in this browser/WebView. Tap "Phone Camera App" below or open in Chrome/Safari.'
+        );
+        return;
+      }
+
+      const constraintAttempts: MediaStreamConstraints[] = [
+        {
+          video: {
+            facingMode: { ideal: facing },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        },
+        {
+          video: { facingMode: { ideal: facing } },
+          audio: false,
+        },
+        {
+          video: { facingMode: facing },
+          audio: false,
+        },
+        {
+          video: true,
+          audio: false,
+        },
+      ];
+
+      let stream: MediaStream | null = null;
+      let lastErr: any = null;
+
+      for (const constraints of constraintAttempts) {
+        if (startToken !== cameraStartTokenRef.current) return;
         try {
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: {
-              facingMode: { ideal: facing },
-              width: { ideal: 1920, min: 1280 },
-              height: { ideal: 1080, min: 720 },
-              aspectRatio: { ideal: 4 / 3 },
-            },
-            audio: false,
+          stream = await requestUserMediaWithLegacyFallback(constraints);
+          if (stream) break;
+        } catch (err: any) {
+          lastErr = err;
+          // Stop retrying immediately if user explicitly denied permission
+          if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+            break;
+          }
+        }
+      }
+
+      // Multi-lens fallback via enumerateDevices() when generic constraints fail (e.g. Xiaomi/Samsung/Tecno/Safari)
+      if (
+        !stream &&
+        lastErr?.name !== 'NotAllowedError' &&
+        lastErr?.name !== 'PermissionDeniedError' &&
+        navigator.mediaDevices?.enumerateDevices
+      ) {
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const videoInputs = devices.filter((d) => d.kind === 'videoinput');
+          const prioritized = [...videoInputs].sort((a, b) => {
+            const labelA = (a.label || '').toLowerCase();
+            const labelB = (b.label || '').toLowerCase();
+            const preferRear = facing === 'environment';
+            const score = (lbl: string) => {
+              let s = 0;
+              if (preferRear && /(back|rear|environment|main|wide)/.test(lbl)) s += 10;
+              if (!preferRear && /(front|user|selfie)/.test(lbl)) s += 10;
+              if (/(macro|depth|ir|tele|tof)/.test(lbl)) s -= 5;
+              return s;
+            };
+            return score(labelB) - score(labelA);
           });
+
+          for (const cam of prioritized) {
+            if (!cam.deviceId || startToken !== cameraStartTokenRef.current) continue;
+            try {
+              stream = await requestUserMediaWithLegacyFallback({
+                video: { deviceId: { exact: cam.deviceId } },
+                audio: false,
+              });
+              if (stream) break;
+            } catch (deviceErr) {
+              lastErr = deviceErr;
+            }
+          }
         } catch {
+          // Ignore enumerateDevices failures
+        }
+      }
+
+      if (!stream) {
+        throw lastErr || new Error('Unable to acquire camera stream');
+      }
+
+      if (startToken !== cameraStartTokenRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      streamRef.current = stream;
+
+      if (videoRef.current) {
+        const videoEl = videoRef.current;
+        videoEl.setAttribute('playsinline', 'true');
+        videoEl.setAttribute('webkit-playsinline', 'true');
+        videoEl.muted = true;
+        videoEl.autoplay = true;
+        videoEl.srcObject = stream;
+
+        try {
+          await videoEl.play();
+        } catch (playErr) {
+          console.warn('Video play deferred until metadata/gesture:', playErr);
+        }
+      }
+
+      setCameraActive(true);
+
+      // Non-blocking continuous autofocus/exposure tuning AFTER stream is live
+      const track = stream.getVideoTracks()[0];
+      if (track && 'applyConstraints' in track) {
+        setTimeout(() => {
           try {
-            stream = await navigator.mediaDevices.getUserMedia({
-              video: {
-                facingMode: facing,
-                width: { ideal: 1280, min: 640 },
-                height: { ideal: 720, min: 480 },
-              },
-              audio: false,
-            });
+            if (startToken !== cameraStartTokenRef.current || track.readyState !== 'live') return;
+            const capabilities = (track.getCapabilities && track.getCapabilities()) as any;
+            const advancedProps: any = {};
+            if (capabilities?.focusMode?.includes('continuous')) {
+              advancedProps.focusMode = 'continuous';
+            }
+            if (capabilities?.exposureMode?.includes('continuous')) {
+              advancedProps.exposureMode = 'continuous';
+            }
+            if (Object.keys(advancedProps).length > 0) {
+              (track as any).applyConstraints({ advanced: [advancedProps] }).catch(() => {});
+            }
           } catch {
-            stream = await navigator.mediaDevices.getUserMedia({
-              video: true,
-              audio: false,
-            });
+            // Ignore unsupported hardware constraints
           }
-        }
-
-        if (stream) {
-          streamRef.current = stream;
-          
-          const track = stream.getVideoTracks()[0];
-          if (track && 'applyConstraints' in track) {
-            try {
-              const capabilities = (track.getCapabilities && track.getCapabilities()) as any;
-              const advancedProps: any = {};
-              if (capabilities?.focusMode?.includes('continuous')) {
-                advancedProps.focusMode = 'continuous';
-              }
-              if (capabilities?.exposureMode?.includes('continuous')) {
-                advancedProps.exposureMode = 'continuous';
-              }
-              if (Object.keys(advancedProps).length > 0) {
-                await (track as any).applyConstraints({ advanced: [advancedProps] });
-              }
-            } catch (e) {
-              console.debug('Camera continuous focus config note:', e);
-            }
-          }
-
-          if (videoRef.current) {
-            videoRef.current.srcObject = stream;
-            videoRef.current.setAttribute('playsinline', 'true');
-            videoRef.current.muted = true;
-            try {
-              await videoRef.current.play();
-            } catch (playErr) {
-              console.warn('Video play deferred:', playErr);
-            }
-            setCameraActive(true);
-          }
-        }
-      } else {
-        setCameraError('Live camera not supported in this browser. Please use Chrome/Edge on your mobile device.');
+        }, 250);
       }
     } catch (err: any) {
+      if (startToken !== cameraStartTokenRef.current) return;
       console.warn('Camera stream error:', err);
       setCameraActive(false);
-      setCameraError('Camera access required. Please allow camera permissions in phone settings.');
+
+      const errName = err?.name || '';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        setCameraError(
+          'Camera permission blocked. Allow Camera in browser site settings, or tap "Phone Camera App" below.'
+        );
+      } else if (errName === 'NotReadableError' || errName === 'TrackStartError' || errName === 'AbortError') {
+        setCameraError(
+          'Camera is busy in another app or browser tab. Close other camera apps and tap "Enable Camera", or use "Phone Camera App".'
+        );
+      } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError' || errName === 'OverconstrainedError') {
+        setCameraError(
+          'Could not open this camera lens. Try switching Front/Back lens or use "Phone Camera App" below.'
+        );
+      } else {
+        setCameraError(
+          'Camera access unavailable on this browser. Tap "Enable Camera" to retry or use "Phone Camera App" below.'
+        );
+      }
+    } finally {
+      if (startToken === cameraStartTokenRef.current) {
+        setIsStartingCamera(false);
+      }
     }
-  };
+  }, [facingMode, stopActiveCameraStream]);
 
   useEffect(() => {
     startCamera(facingMode);
     return () => {
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => t.stop());
-      }
+      cameraStartTokenRef.current += 1;
+      stopActiveCameraStream();
     };
   }, []);
 
@@ -699,11 +852,8 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
     }
   };
 
-  // Capture Button Handler (Authentic Stage 1: Tag Extraction vs Stage 2: 5-Digit Dial OCR)
-  const handleCaptureButton = async () => {
-    if (!videoRef.current || !cameraActive || videoRef.current.videoWidth === 0) return;
-    
-    const photo = OCRService.captureFrameFromVideo(videoRef.current);
+  // Shared OCR processor for both live video frames and native phone camera photos
+  const processCapturedPhoto = async (photo: string) => {
     if (!photo) return;
 
     if (scanStep === 'IDENTIFY_TAG' && !selectedConsumer) {
@@ -815,6 +965,67 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
       } finally {
         setIsProcessing(false);
       }
+    }
+  };
+
+  // Capture Button Handler (Authentic Stage 1: Tag Extraction vs Stage 2: 5-Digit Dial OCR)
+  const handleCaptureButton = async () => {
+    if (!videoRef.current || !cameraActive || videoRef.current.videoWidth === 0) {
+      nativeCameraInputRef.current?.click();
+      return;
+    }
+
+    const photo = OCRService.captureFrameFromVideo(videoRef.current);
+    if (!photo) return;
+    await processCapturedPhoto(photo);
+  };
+
+  // Native Phone Camera App Fallback (<input type="file" accept="image/*" capture="environment" />)
+  const handleNativeCameraFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    // Reset input so user can re-take using the same input later
+    e.target.value = '';
+    if (!file) return;
+
+    setIsProcessing(true);
+    try {
+      const resizedDataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Could not read camera photo'));
+        reader.onload = () => {
+          const rawUrl = String(reader.result || '');
+          const img = new Image();
+          img.onerror = () => resolve(rawUrl);
+          img.onload = () => {
+            const maxDim = 1600;
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            if (w > maxDim || h > maxDim) {
+              const scale = maxDim / Math.max(w, h);
+              w = Math.round(w * scale);
+              h = Math.round(h * scale);
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w || 1280;
+            canvas.height = h || 720;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              resolve(canvas.toDataURL('image/jpeg', 0.88));
+            } else {
+              resolve(rawUrl);
+            }
+          };
+          img.src = rawUrl;
+        };
+        reader.readAsDataURL(file);
+      });
+
+      await processCapturedPhoto(resizedDataUrl);
+    } catch (err) {
+      console.warn('Native phone camera capture failed:', err);
+      setIsProcessing(false);
+      setTagStatusMessage('Could not load photo from phone camera. Please try again or enter manually.');
     }
   };
 
@@ -1228,20 +1439,32 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
               : 'border-emerald-500/80 shadow-[0_0_25px_rgba(16,185,129,0.25)]'
           }`}
         >
-          {/* Live Camera Feed */}
+          {/* Hidden Native OS Camera Fallback Input (works on Android/iOS even when WebRTC live stream is blocked) */}
+          <input
+            ref={nativeCameraInputRef}
+            type="file"
+            accept="image/*"
+            capture={facingMode === 'user' ? 'user' : 'environment'}
+            onChange={handleNativeCameraFile}
+            className="hidden"
+          />
+
+          {/* Live Camera Feed (never display:none so Safari/Samsung WebViews initialize metadata cleanly) */}
           <video
             ref={videoRef}
             playsInline
             autoPlay
             muted
-            onLoadedMetadata={() => videoRef.current?.play()}
+            onLoadedMetadata={() => {
+              videoRef.current?.play().catch(() => {});
+            }}
             style={{
               transform: `scale(${zoomLevel})`,
               transformOrigin: 'center center',
               transition: 'transform 0.2s ease-out',
             }}
             className={`w-full h-full object-cover transition-opacity duration-300 ${
-              cameraActive && !capturedPhoto ? 'opacity-100 block' : 'hidden opacity-0'
+              cameraActive && !capturedPhoto ? 'opacity-100' : 'opacity-0 pointer-events-none'
             }`}
           />
 
@@ -1280,29 +1503,54 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
 
           {/* Camera Permission / Error Box */}
           {!cameraActive && !capturedPhoto && scanStep !== 'CONFIRM_CONSUMER' && scanStep !== 'SUBMITTED' && (
-            <div className="text-center p-4 space-y-2 max-w-xs mx-auto z-10">
-              <div className="w-10 h-10 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center mx-auto text-sky-400 shadow-md">
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-4 space-y-2.5 bg-slate-950/95 z-20">
+              <div className="w-10 h-10 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center mx-auto text-sky-400 shadow-md">
                 <Camera className="w-5 h-5" />
               </div>
-              <div className="space-y-0.5">
-                <h3 className="font-bold text-white text-xs">Camera Offline</h3>
-                <p className="text-[10.5px] text-slate-400 leading-tight">
-                  {cameraError || 'Grant camera permission to enable real-time reading.'}
+              <div className="space-y-1 max-w-xs">
+                <h3 className="font-bold text-white text-xs sm:text-sm">
+                  {isStartingCamera ? 'Starting Camera...' : 'Live Camera Offline'}
+                </h3>
+                <p className="text-[11px] text-slate-300 leading-snug">
+                  {cameraError || 'Grant camera permission for live scanning, or snap a photo with your Phone Camera App.'}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => startCamera(facingMode)}
-                className="w-full py-2 px-3 rounded-lg bg-sky-500 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1 shadow active:scale-95 transition cursor-pointer"
-              >
-                <RotateCw className="w-3.5 h-3.5" />
-                <span>Enable Camera</span>
-              </button>
+              <div className="w-full max-w-xs flex flex-col gap-1.5">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isStartingCamera}
+                    onClick={() => startCamera(facingMode)}
+                    className="flex-1 py-2 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-60 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1 shadow active:scale-95 transition cursor-pointer"
+                  >
+                    <RotateCw className={`w-3.5 h-3.5 ${isStartingCamera ? 'animate-spin' : ''}`} />
+                    <span>{isStartingCamera ? 'Starting...' : 'Enable Camera'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isStartingCamera}
+                    onClick={handleFlipCamera}
+                    className="py-2 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-xs flex items-center justify-center gap-1 active:scale-95 transition cursor-pointer"
+                    title="Switch Front / Rear Lens"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Lens</span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => nativeCameraInputRef.current?.click()}
+                  className="w-full py-2 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow active:scale-95 transition cursor-pointer"
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>Use Phone Camera App</span>
+                </button>
+              </div>
             </div>
           )}
 
           {/* Viewfinder Reticle with Live Optical Numbers & Tag Feedback */}
-          {!ocrResult && !capturedPhoto && (scanStep === 'IDENTIFY_TAG' || scanStep === 'SCAN_METER') && (
+          {cameraActive && !ocrResult && !capturedPhoto && (scanStep === 'IDENTIFY_TAG' || scanStep === 'SCAN_METER') && (
             <ScanOverlay
               onCapture={handleCaptureButton}
               onToggleTorch={handleToggleTorch}
@@ -1935,7 +2183,9 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
               onClick={handleCaptureButton}
               disabled={isProcessing}
               className={`flex-1 font-bold py-2.5 rounded-xl shadow flex items-center justify-center gap-1.5 text-xs uppercase tracking-wider transition active:scale-95 cursor-pointer disabled:opacity-50 ${
-                selectedConsumer
+                !cameraActive
+                  ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/30 font-black'
+                  : selectedConsumer
                   ? isReadingClear
                     ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/30 font-black'
                     : 'bg-sky-600 hover:bg-sky-500 text-white shadow-sky-600/30'
@@ -1946,6 +2196,11 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
                 <>
                   <RefreshCw className="w-4 h-4 animate-spin" />
                   <span>Analyzing...</span>
+                </>
+              ) : !cameraActive ? (
+                <>
+                  <Smartphone className="w-4 h-4" />
+                  <span>Take Photo (Phone Camera)</span>
                 </>
               ) : (
                 <>

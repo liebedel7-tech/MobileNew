@@ -30,10 +30,12 @@ export const OfficialLogo: React.FC<OfficialLogoProps> = ({
   const sizeClass = SIZE_MAP[size] || SIZE_MAP.md;
 
   const getSrc = () => {
-    if (errorStage === 0) return OFFICIAL_TAGOLOAN_LOGO_URL;
-    if (errorStage === 1) return OFFICIAL_TAGOLOAN_LOGO_FALLBACK;
-    if (errorStage === 2) return OFFICIAL_TAGOLOAN_LOGO_DIRECT;
-    if (errorStage === 3) return '/icon.svg';
+    if (errorStage === 0) return '/official-logo.png';
+    if (errorStage === 1) return '/pwa-192x192.png';
+    if (errorStage === 2) return OFFICIAL_TAGOLOAN_LOGO_URL;
+    if (errorStage === 3) return OFFICIAL_TAGOLOAN_LOGO_FALLBACK;
+    if (errorStage === 4) return OFFICIAL_TAGOLOAN_LOGO_DIRECT;
+    if (errorStage === 5) return '/icon.svg';
     return null;
   };
 

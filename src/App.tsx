@@ -20,6 +20,12 @@ import { ScreenTransition } from './components/ScreenTransition';
 import { MobileLoader, LoadingProcessInfo } from './components/MobileLoader';
 import { AppSplashScreen } from './components/AppSplashScreen';
 import { SwipeableAlertBanner, SwipeableModalCard, AnimatePresence } from './components/SwipeDismiss';
+import {
+  isMobileDevice,
+  isAppInstalledOnDevice,
+  notifyMobileAppDownloaded,
+  INSTALL_NOTIFICATION_EVENT,
+} from './services/installService';
 
 // Screens
 import { LandingScreen } from './screens/LandingScreen';
@@ -88,8 +94,12 @@ export function App() {
   const [syncState, setSyncState] = useState<SyncState>(SyncService.getSyncState());
   const [selectedConsumer, setSelectedConsumer] = useState<Consumer | null>(null);
   const [consumerDetailsOrigin, setConsumerDetailsOrigin] = useState<ActiveScreen>('consumers');
-  const [isMobileChassis, setIsMobileChassis] = useState<boolean>(true);
+  const [isMobileChassis, setIsMobileChassis] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return !isMobileDevice() && !isAppInstalledOnDevice() && window.innerWidth >= 1024;
+  });
   const [isApkModalOpen, setIsApkModalOpen] = useState<boolean>(false);
+  const [installNotice, setInstallNotice] = useState<{ title: string; message: string } | null>(null);
   const [liveAdminAlert, setLiveAdminAlert] = useState<{
     type: 'status_deactivated' | 'status_activated' | 'meter_deactivated' | 'meter_activated' | 'id_issued' | 'reading_approved';
     title: string;
@@ -117,18 +127,60 @@ export function App() {
     }
   }, [currentUser]);
 
-  // Listen for native Android WebAPK beforeinstallprompt event
+  // Pick up early-captured beforeinstallprompt + listen for live install completion events
   useEffect(() => {
+    if (typeof window !== 'undefined' && (window as any).__twdDeferredPrompt) {
+      setDeferredInstallPrompt((window as any).__twdDeferredPrompt);
+    }
+
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
+      (window as any).__twdDeferredPrompt = e;
       setDeferredInstallPrompt(e);
     };
 
+    const handlePromptReady = () => {
+      if ((window as any).__twdDeferredPrompt) {
+        setDeferredInstallPrompt((window as any).__twdDeferredPrompt);
+      }
+    };
+
+    const handleNativeInstalled = () => {
+      setDeferredInstallPrompt(null);
+      notifyMobileAppDownloaded();
+    };
+
+    const handleInstallNotification = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail?.title) {
+        setInstallNotice({
+          title: detail.title,
+          message: detail.message || 'App saved to your device home screen.',
+        });
+      }
+    };
+
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('twd:install-prompt-ready', handlePromptReady);
+    window.addEventListener('appinstalled', handleNativeInstalled);
+    window.addEventListener('twd:native-app-installed', handleNativeInstalled);
+    window.addEventListener(INSTALL_NOTIFICATION_EVENT, handleInstallNotification);
+
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('twd:install-prompt-ready', handlePromptReady);
+      window.removeEventListener('appinstalled', handleNativeInstalled);
+      window.removeEventListener('twd:native-app-installed', handleNativeInstalled);
+      window.removeEventListener(INSTALL_NOTIFICATION_EVENT, handleInstallNotification);
     };
   }, []);
+
+  // Auto-dismiss mobile install confirmation banner after 7s
+  useEffect(() => {
+    if (!installNotice) return;
+    const t = setTimeout(() => setInstallNotice(null), 7000);
+    return () => clearTimeout(t);
+  }, [installNotice]);
 
   // OCR transfer state
   const [ocrInitialData, setOcrInitialData] = useState<{
@@ -920,6 +972,23 @@ export function App() {
           onFinished={handleFinishLoadingProcess}
         />
 
+        {installNotice && (
+          <div className="pointer-events-none absolute top-[calc(env(safe-area-inset-top)+0.75rem)] left-3 right-3 z-50">
+            <SwipeableAlertBanner
+              key="landing-install-notice"
+              onDismiss={() => setInstallNotice(null)}
+              showCloseButton
+              closeButtonClassName="p-1 hover:bg-white/10 rounded-lg text-white font-bold text-xs shrink-0 cursor-pointer"
+              className="pointer-events-auto px-4 py-3 text-xs flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/80 bg-emerald-950/95 text-emerald-100 shadow-2xl backdrop-blur-md"
+            >
+              <div className="min-w-0">
+                <strong className="block text-white text-xs sm:text-sm">{installNotice.title}</strong>
+                <span className="text-xs text-emerald-200 block leading-snug">{installNotice.message}</span>
+              </div>
+            </SwipeableAlertBanner>
+          </div>
+        )}
+
         <LandingScreen
           user={currentUser}
           syncState={syncState}
@@ -956,6 +1025,23 @@ export function App() {
           onFinished={handleFinishLoadingProcess}
         />
 
+        {installNotice && (
+          <div className="pointer-events-none absolute top-[calc(env(safe-area-inset-top)+0.75rem)] left-3 right-3 z-50">
+            <SwipeableAlertBanner
+              key="login-install-notice"
+              onDismiss={() => setInstallNotice(null)}
+              showCloseButton
+              closeButtonClassName="p-1 hover:bg-white/10 rounded-lg text-white font-bold text-xs shrink-0 cursor-pointer"
+              className="pointer-events-auto px-4 py-3 text-xs flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/80 bg-emerald-950/95 text-emerald-100 shadow-2xl backdrop-blur-md"
+            >
+              <div className="min-w-0">
+                <strong className="block text-white text-xs sm:text-sm">{installNotice.title}</strong>
+                <span className="text-xs text-emerald-200 block leading-snug">{installNotice.message}</span>
+              </div>
+            </SwipeableAlertBanner>
+          </div>
+        )}
+
         <LoginScreen 
           onLogin={handleLogin} 
           onBackToLanding={() => navigateTo('landing')}
@@ -983,6 +1069,23 @@ export function App() {
         processInfo={loadingProcess}
         onFinished={handleFinishLoadingProcess}
       />
+
+      {installNotice && (
+        <div className="pointer-events-none absolute top-[calc(3.5rem+env(safe-area-inset-top)+0.5rem)] left-3 right-3 z-50">
+          <SwipeableAlertBanner
+            key="app-install-notice"
+            onDismiss={() => setInstallNotice(null)}
+            showCloseButton
+            closeButtonClassName="p-1 hover:bg-white/10 rounded-lg text-white font-bold text-xs shrink-0 cursor-pointer"
+            className="pointer-events-auto px-4 py-3 text-xs flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/80 bg-emerald-950/95 text-emerald-100 shadow-2xl backdrop-blur-md"
+          >
+            <div className="min-w-0">
+              <strong className="block text-white text-xs sm:text-sm">{installNotice.title}</strong>
+              <span className="text-xs text-emerald-200 block leading-snug">{installNotice.message}</span>
+            </div>
+          </SwipeableAlertBanner>
+        </div>
+      )}
 
       {/* Official Tagoloan Water District Navigation Bar - Hidden on Camera Viewfinder */}
       {activeScreen !== 'scan_meter' && (

@@ -1,11 +1,13 @@
 // Tagoloan Water District Meter Reader - Service Worker
-const CACHE_NAME = 'twd-reader-v3';
+const CACHE_NAME = 'twd-reader-v5';
 
 // Essential offline shell & static icon assets
 const PRECACHE_ASSETS = [
   '/',
+  '/?source=pwa',
   '/index.html',
   '/manifest.json',
+  '/official-logo.png',
   '/icon.svg',
   '/apple-touch-icon.png',
   '/pwa-192x192.png',
@@ -14,6 +16,7 @@ const PRECACHE_ASSETS = [
 ];
 
 const IMMUTABLE_STATIC_PATHS = [
+  '/official-logo.png',
   '/icon.svg',
   '/apple-touch-icon.png',
   '/pwa-192x192.png',
@@ -55,6 +58,30 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+self.addEventListener('message', (event) => {
+  if (!event.data) return;
+  if (event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) {
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow('/?source=pwa');
+      }
+      return undefined;
+    })
+  );
+});
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
 
@@ -88,7 +115,10 @@ self.addEventListener('fetch', (event) => {
         .catch(async () => {
           const cached = await caches.match(request);
           if (cached) return cached;
-          const fallback = (await caches.match('/index.html')) || (await caches.match('/'));
+          const fallback =
+            (await caches.match('/index.html')) ||
+            (await caches.match('/?source=pwa')) ||
+            (await caches.match('/'));
           if (fallback) return fallback;
           return new Response(
             '<h1>Tagoloan Water District Meter Reader</h1><p>Offline mode. Please check connection.</p>',
@@ -99,21 +129,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. App icons / manifest: Stale-while-revalidate for instant launch
+  // 2. App icons / manifest: Network-first with offline cache fallback (ignoreSearch so ?v=5 matches precache)
   if (IMMUTABLE_STATIC_PATHS.includes(url.pathname)) {
     event.respondWith(
-      caches.match(request).then((cachedResponse) => {
-        const networkFetch = fetch(request)
-          .then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
-              const clone = networkResponse.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-            }
-            return networkResponse;
-          })
-          .catch(() => cachedResponse || new Response(null, { status: 408 }));
-        return cachedResponse || networkFetch;
-      })
+      fetch(request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+            const clone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
+          return networkResponse;
+        })
+        .catch(async () => {
+          const cached = await caches.match(request, { ignoreSearch: true });
+          return cached || new Response(null, { status: 408 });
+        })
     );
     return;
   }

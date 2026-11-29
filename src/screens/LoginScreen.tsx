@@ -515,7 +515,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     <div className="relative w-full h-full min-h-0 flex-1 overflow-hidden flex flex-col bg-slate-950">
       <LogoGlassBackdrop intensity="balanced" />
 
-      <div className="relative z-10 w-full h-full min-h-0 flex-1 overflow-y-auto overflow-x-hidden flex flex-col justify-start px-4 py-4 max-w-md mx-auto scrollbar-thin scrollbar-thumb-slate-700/60">
+      <div className="relative z-10 w-full h-full min-h-0 flex-1 overflow-y-auto overflow-x-hidden flex flex-col justify-start px-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1.5rem+env(safe-area-inset-bottom))] max-w-md mx-auto scrollbar-thin scrollbar-thumb-slate-700/60">
         {/* Return to Portal & Mobile Install Button Header */}
         <div className="flex items-center justify-between mb-3 shrink-0">
           {onBackToLanding ? (

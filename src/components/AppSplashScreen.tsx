@@ -44,7 +44,7 @@ export const AppSplashScreen: React.FC<AppSplashScreenProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[100] w-full h-full bg-[#07193f] flex flex-col items-center justify-center p-6 select-none overflow-hidden animate-in fade-in duration-300"
+      className="fixed inset-0 z-[100] w-full h-[100dvh] bg-[#07193f] flex flex-col items-center justify-center px-6 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] select-none overflow-y-auto animate-in fade-in duration-300"
       style={{
         background: 'radial-gradient(ellipse at center, #0c2b64 0%, #07193f 60%, #030d24 100%)',
       }}
@@ -54,7 +54,7 @@ export const AppSplashScreen: React.FC<AppSplashScreenProps> = ({
       <div className="absolute w-64 h-64 bg-blue-600/20 rounded-full blur-2xl pointer-events-none -z-10" />
 
       {/* Center Container */}
-      <div className="flex flex-col items-center justify-center text-center space-y-6 max-w-sm px-4">
+      <div className="flex flex-col items-center justify-center text-center space-y-5 sm:space-y-6 max-w-sm px-4 my-auto">
         {/* Official Logo with Soft Pulse */}
         <div className="relative flex items-center justify-center transition-transform duration-500 hover:scale-105">
           <OfficialLogo size="2xl" className="shadow-lg" />

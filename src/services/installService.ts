@@ -1,18 +1,21 @@
 /**
- * Install Detection Service & React Hook for Tagoloan Water District
- * Detects whether the app is currently running as an installed standalone app
- * or has been downloaded/installed on the device.
+ * Install Detection, Progress Notification & Device Form Service
+ * Detects installed PWA standalone mode, in-app WebViews that block downloads,
+ * and sends mobile install completion notifications.
  */
 
 import { useState, useEffect } from 'react';
 
 const INSTALL_STORAGE_KEY = 'twd_app_installed_v1';
 const INSTALL_EVENT_NAME = 'twd:app-install-status-changed';
+export const INSTALL_NOTIFICATION_EVENT = 'twd:app-install-notification';
 
 export function isMobileDevice(): boolean {
   if (typeof window === 'undefined') return false;
   const ua = window.navigator.userAgent.toLowerCase();
-  return /android|iphone|ipad|ipod|mobile|phone/i.test(ua);
+  const hasCoarsePointer =
+    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  return /android|iphone|ipad|ipod|mobile|phone|tablet|harmonyos|silk/i.test(ua) || hasCoarsePointer;
 }
 
 export function isIOSDevice(): boolean {
@@ -22,39 +25,58 @@ export function isIOSDevice(): boolean {
 }
 
 /**
+ * Detects restricted in-app WebViews (Messenger, Facebook, Instagram, Viber, TikTok, etc.)
+ * where native PWA/WebAPK installation is blocked by the host app.
+ */
+export function isInAppBrowser(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = window.navigator.userAgent || '';
+  return /FBAN|FBAV|FB_IAB|Messenger|Instagram|Line\/|MicroMessenger|BytedanceWebview|musical_ly|Viber|WhatsApp|Snapchat|; wv\)/i.test(
+    ua
+  );
+}
+
+/**
  * Checks native browser and environment signals to determine
  * if the application is currently running as an installed standalone mobile app.
- * In a phone browser tab, this returns false so the Install Button is always shown.
  */
 export function isAppInstalledOnDevice(): boolean {
   if (typeof window === 'undefined') return false;
 
   try {
-    // 1. Check if running in standalone display mode (Android WebAPK, Chrome PWA, etc.)
+    if ((window as any).__twdAppInstalled === true) {
+      return true;
+    }
+
+    // 1. Standalone display mode (Android WebAPK, Chrome PWA, Samsung Internet, Edge)
     if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) {
       return true;
     }
 
-    // 2. Check if running in fullscreen mode from home screen launcher
-    if (window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches) {
+    // 2. Fullscreen or minimal-ui PWA launch modes
+    if (
+      window.matchMedia &&
+      (window.matchMedia('(display-mode: fullscreen)').matches ||
+        window.matchMedia('(display-mode: minimal-ui)').matches)
+    ) {
       return true;
     }
 
-    // 3. Check iOS Safari standalone home screen flag
+    // 3. iOS Safari standalone home screen flag
     if ((window.navigator as any).standalone === true) {
       return true;
     }
 
-    // 4. Check Android TWA / WebAPK package referrer
+    // 4. Android TWA / WebAPK package referrer
     if (document.referrer && document.referrer.startsWith('android-app://')) {
       return true;
     }
 
-    // 5. Check URL parameters injected by native WebAPK or launcher shortcut
+    // 5. URL parameters injected by native WebAPK or launcher shortcut
     const searchParams = new URLSearchParams(window.location.search);
     if (
-      searchParams.get('source') === 'pwa' || 
-      searchParams.get('installed') === 'true' || 
+      searchParams.get('source') === 'pwa' ||
+      searchParams.get('installed') === 'true' ||
       searchParams.get('mode') === 'standalone'
     ) {
       return true;
@@ -72,6 +94,7 @@ export function isAppInstalledOnDevice(): boolean {
 export function markAppAsInstalled(): void {
   if (typeof window === 'undefined') return;
   try {
+    (window as any).__twdAppInstalled = true;
     localStorage.setItem(INSTALL_STORAGE_KEY, 'true');
     window.dispatchEvent(new CustomEvent(INSTALL_EVENT_NAME, { detail: { isInstalled: true } }));
   } catch (err) {
@@ -85,10 +108,91 @@ export function markAppAsInstalled(): void {
 export function resetAppInstallStatus(): void {
   if (typeof window === 'undefined') return;
   try {
+    (window as any).__twdAppInstalled = false;
     localStorage.removeItem(INSTALL_STORAGE_KEY);
     window.dispatchEvent(new CustomEvent(INSTALL_EVENT_NAME, { detail: { isInstalled: false } }));
   } catch (err) {
     console.warn('Error resetting install flag:', err);
+  }
+}
+
+/**
+ * Verifies whether the PWA Service Worker is registered and active.
+ */
+export async function verifyServiceWorkerReady(timeoutMs = 3500): Promise<boolean> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    return false;
+  }
+
+  try {
+    const existing = await navigator.serviceWorker.getRegistration('/');
+    if (existing && (existing.active || existing.installing || existing.waiting)) {
+      return true;
+    }
+
+    const regPromise = navigator.serviceWorker.register('/sw.js', {
+      scope: '/',
+      updateViaCache: 'none',
+    });
+
+    const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs));
+    const reg = await Promise.race([regPromise, timeoutPromise]);
+    return Boolean(reg);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Triggers a clear mobile notification (OS Notification if granted + haptic feedback + in-app event)
+ * so the field reader immediately knows the app finished downloading and installing.
+ */
+export async function notifyMobileAppDownloaded(): Promise<void> {
+  if (typeof window === 'undefined') return;
+
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate([80, 50, 120]);
+    }
+  } catch {}
+
+  window.dispatchEvent(
+    new CustomEvent(INSTALL_NOTIFICATION_EVENT, {
+      detail: {
+        title: 'Tagoloan Water District App Installed',
+        message: 'Download complete. Open WDT Reader from your phone home screen anytime, even offline.',
+      },
+    })
+  );
+
+  try {
+    if ('Notification' in window) {
+      let permission = Notification.permission;
+      if (permission === 'default') {
+        permission = await Notification.requestPermission().catch(() => 'denied' as NotificationPermission);
+      }
+      if (permission === 'granted') {
+        const reg =
+          ('serviceWorker' in navigator && (await navigator.serviceWorker.getRegistration('/'))) ||
+          ('serviceWorker' in navigator && (await navigator.serviceWorker.ready.catch(() => null)));
+
+        const title = 'Tagoloan Water District Installed';
+        const options: NotificationOptions = {
+          body: 'Mobile app downloaded and ready on your home screen for offline meter reading.',
+          icon: '/pwa-192x192.png',
+          badge: '/pwa-192x192.png',
+          tag: 'twd-app-installed',
+        };
+
+        if (reg && typeof reg.showNotification === 'function') {
+          await reg.showNotification(title, options);
+        } else {
+          new Notification(title, options);
+        }
+      }
+    }
+  } catch {
+    // Non-fatal fallback: in-app toast event already fired above
   }
 }
 
@@ -103,16 +207,13 @@ export function useDeviceInstallStatus(): {
   const [isInstalled, setIsInstalled] = useState<boolean>(() => isAppInstalledOnDevice());
 
   useEffect(() => {
-    // Initial check
     setIsInstalled(isAppInstalledOnDevice());
 
-    // 1. Listen for browser 'appinstalled' event (standard PWA install completion event)
     const handleAppInstalled = () => {
       markAppAsInstalled();
       setIsInstalled(true);
     };
 
-    // 2. Listen for display-mode media query change (e.g. window transitioning to standalone)
     const mediaQuery = window.matchMedia ? window.matchMedia('(display-mode: standalone)') : null;
     const handleMediaChange = (e: MediaQueryListEvent) => {
       if (e.matches) {
@@ -121,12 +222,12 @@ export function useDeviceInstallStatus(): {
       }
     };
 
-    // 3. Listen for internal app install events
     const handleCustomInstallEvent = (e: any) => {
       setIsInstalled(e.detail?.isInstalled ?? isAppInstalledOnDevice());
     };
 
     window.addEventListener('appinstalled', handleAppInstalled);
+    window.addEventListener('twd:native-app-installed', handleAppInstalled);
     window.addEventListener(INSTALL_EVENT_NAME as any, handleCustomInstallEvent);
 
     if (mediaQuery && mediaQuery.addEventListener) {
@@ -137,6 +238,7 @@ export function useDeviceInstallStatus(): {
 
     return () => {
       window.removeEventListener('appinstalled', handleAppInstalled);
+      window.removeEventListener('twd:native-app-installed', handleAppInstalled);
       window.removeEventListener(INSTALL_EVENT_NAME as any, handleCustomInstallEvent);
       if (mediaQuery && mediaQuery.removeEventListener) {
         mediaQuery.removeEventListener('change', handleMediaChange);

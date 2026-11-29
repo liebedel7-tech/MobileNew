@@ -15,11 +15,12 @@ export const LogoGlassBackdrop: React.FC<LogoGlassBackdropProps> = ({
   const [errorStage, setErrorStage] = useState<number>(0);
 
   const getSrc = () => {
-    if (errorStage === 0) return OFFICIAL_TAGOLOAN_LOGO_URL;
-    if (errorStage === 1) return OFFICIAL_TAGOLOAN_LOGO_FALLBACK;
-    if (errorStage === 2) return OFFICIAL_TAGOLOAN_LOGO_DIRECT;
-    if (errorStage === 3) return '/pwa-512x512.png';
-    if (errorStage === 4) return '/icon.svg';
+    if (errorStage === 0) return '/official-logo.png';
+    if (errorStage === 1) return '/pwa-512x512.png';
+    if (errorStage === 2) return OFFICIAL_TAGOLOAN_LOGO_URL;
+    if (errorStage === 3) return OFFICIAL_TAGOLOAN_LOGO_FALLBACK;
+    if (errorStage === 4) return OFFICIAL_TAGOLOAN_LOGO_DIRECT;
+    if (errorStage === 5) return '/icon.svg';
     return null;
   };
 
