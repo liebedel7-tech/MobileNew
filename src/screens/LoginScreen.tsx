@@ -37,6 +37,7 @@ import {
   checkIsLocationOccupied, 
   areLocationsEqual,
   isReaderAccountDeactivated,
+  extractReaderRoutes,
   LocationOccupancy 
 } from '../constants/routes';
 
@@ -270,8 +271,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             setLoading(false);
             return;
           }
+          const resolvedRoutes = extractReaderRoutes(data.user);
           setLoading(false);
-          onLogin(data.user);
+          onLogin({
+            ...data.user,
+            assignedRoutes: resolvedRoutes,
+            zone: resolvedRoutes.length > 0 ? resolvedRoutes.join(', ') : (data.user.zone || ''),
+          });
           return;
         }
 
@@ -309,6 +315,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           }
 
           // Automatic access: newly registered and active readers can log right in
+          const resolvedRoutes = extractReaderRoutes(matched);
           setLoading(false);
           onLogin({
             id: matched.id,
@@ -316,8 +323,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             username: matched.username,
             name: matched.name,
             role: 'Meter Reader I',
-            zone: (matched.assignedRoutes || ['Poblacion']).join(', '),
-            assignedRoutes: matched.assignedRoutes || ['Poblacion'],
+            zone: resolvedRoutes.join(', '),
+            assignedRoutes: resolvedRoutes,
             status: 'active',
           });
           return;

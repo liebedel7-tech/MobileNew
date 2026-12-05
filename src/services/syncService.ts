@@ -2,7 +2,7 @@ import { Consumer, MeterReading, SyncState } from '../types';
 import { DatabaseHelper } from './databaseHelper';
 import { LoggerService } from './loggerService';
 import { universalApiFetch, getApiEndpoint } from './apiConfig';
-import { isConsumerInAssignedAreas, isValidatedForFieldReading, isConsumerAccountIssued, parseReadingTimestamp } from '../constants/routes';
+import { isConsumerInAssignedAreas, isValidatedForFieldReading, isConsumerAccountIssued, parseReadingTimestamp, extractReaderRoutes } from '../constants/routes';
 
 export class SyncService {
   private static timerId: any = null;
@@ -48,16 +48,17 @@ export class SyncService {
   }
 
   static setActiveRoutes(routes: string[]) {
-    this.activeRoutes = Array.isArray(routes) ? routes : [];
+    this.activeRoutes = Array.isArray(routes)
+      ? routes.map((r) => String(r || '').trim()).filter(Boolean)
+      : [];
   }
 
-  static setActiveReader(reader: { id?: string; username?: string; assignedRoutes?: string[] } | null) {
+  static setActiveReader(reader: { id?: string; username?: string; assignedRoutes?: string[]; zone?: string } | null) {
     if (reader) {
       this.activeReaderId = reader.id || '';
       this.activeReaderUsername = reader.username || '';
-      if (reader.assignedRoutes) {
-        this.activeRoutes = Array.isArray(reader.assignedRoutes) ? reader.assignedRoutes : [];
-      }
+      const resolvedRoutes = extractReaderRoutes(reader);
+      this.activeRoutes = resolvedRoutes;
     } else {
       this.activeReaderId = '';
       this.activeReaderUsername = '';
@@ -444,93 +445,93 @@ export class SyncService {
       }
 
       // 2. Pull latest consumers (strictly for active meter reader's assigned coverage areas)
-      if (shouldShowSyncPulse) {
-        this.updateState({ lastSyncMessage: 'Downloading assigned consumer records...' });
-      }
-      try {
-        const params = new URLSearchParams();
-        if (this.activeRoutes && this.activeRoutes.length > 0) {
+      if (this.activeRoutes.length > 0) {
+        if (shouldShowSyncPulse) {
+          this.updateState({ lastSyncMessage: 'Downloading assigned consumer records...' });
+        }
+        try {
+          const params = new URLSearchParams();
           params.append('zones', this.activeRoutes.join(','));
-        }
-        if (this.activeReaderId) {
-          params.append('readerId', this.activeReaderId);
-        }
-        if (this.activeReaderUsername) {
-          params.append('username', this.activeReaderUsername);
-        }
-        // Pull complete operational statuses (active + deactivated) for assigned route so local offline cache reflects admin deactivations
-        params.append('includeInactive', 'true');
+          if (this.activeReaderId) {
+            params.append('readerId', this.activeReaderId);
+          }
+          if (this.activeReaderUsername) {
+            params.append('username', this.activeReaderUsername);
+          }
+          // Pull complete operational statuses (active + deactivated) for assigned route so local offline cache reflects admin deactivations
+          params.append('includeInactive', 'true');
 
-        const consumerQuery = params.toString() ? `?${params.toString()}` : '';
-        const consumerRes = await universalApiFetch(`/api/consumers${consumerQuery}`, {
-          headers: { 
-            'Accept': 'application/json',
-            'x-reader-id': this.activeReaderId,
-            'x-assigned-routes': (this.activeRoutes || []).join(','),
-          },
-        });
-        if (consumerRes.ok) {
-          const consumerData = await safeParseJson(consumerRes);
-          const rawConsumers = consumerData?.consumers || consumerData?.data;
-          if (rawConsumers && Array.isArray(rawConsumers)) {
-            // Strictly enforce Admin ID Issuance Gate: Consumers only sync when Admin issues Account # and Meter Tag #
-            const issuedConsumers = rawConsumers.filter(isConsumerAccountIssued);
+          const consumerQuery = `?${params.toString()}`;
+          const consumerRes = await universalApiFetch(`/api/consumers${consumerQuery}`, {
+            headers: { 
+              'Accept': 'application/json',
+              ...(this.activeReaderId ? { 'x-reader-id': this.activeReaderId } : {}),
+              'x-assigned-routes': this.activeRoutes.join(','),
+            },
+          });
+          if (consumerRes.ok) {
+            const consumerData = await safeParseJson(consumerRes);
+            const rawConsumers = consumerData?.consumers || consumerData?.data;
+            if (rawConsumers && Array.isArray(rawConsumers)) {
+              // Strictly enforce Admin ID Issuance Gate AND assigned-area isolation on the client too
+              const issuedConsumers = rawConsumers.filter(
+                (c: Consumer) =>
+                  isConsumerAccountIssued(c) &&
+                  isConsumerInAssignedAreas(c, this.activeRoutes)
+              );
 
-            // Merge with local reading flags so consumers never lose track of present readings
-            const localReadings = await DatabaseHelper.getAllReadings();
-            const sortedLocal = [...localReadings].sort((a, b) => {
-              const timeA = parseReadingTimestamp(a);
-              const timeB = parseReadingTimestamp(b);
-              if (timeB !== timeA) return timeB - timeA;
-              return (a.id || '').localeCompare(b.id || '');
-            });
-
-            const enrichedConsumers: Consumer[] = issuedConsumers.map((c: Consumer) => {
-              const currentCycleReading = sortedLocal.find((r) => {
-                const matchesAccount =
-                  r.consumerId === c.id ||
-                  (Boolean(r.accountNumber) &&
-                    Boolean(c.accountNumber) &&
-                    r.accountNumber.trim().toLowerCase() === c.accountNumber.trim().toLowerCase());
-                if (!matchesAccount) return false;
-
-                // Pending readings awaiting admin approval
-                const isPending =
-                  r.approvalStatus === 'pending_approval' ||
-                  r.status === 'PENDING_SYNC';
-                if (isPending) return true;
-
-                // Approved reading that represents a newly taken present reading beyond baseline
-                if (c.isReadThisMonth && (r.status === 'APPROVED' || r.approvalStatus === 'approved')) {
-                  return true;
-                }
-                if (Number(r.currentReading) > Number(c.previousReading) && (r.status === 'APPROVED' || r.approvalStatus === 'approved')) {
-                  return true;
-                }
-                return false;
+              // Merge with local reading flags so consumers never lose track of present readings
+              const localReadings = await DatabaseHelper.getAllReadings();
+              const sortedLocal = [...localReadings].sort((a, b) => {
+                const timeA = parseReadingTimestamp(a);
+                const timeB = parseReadingTimestamp(b);
+                if (timeB !== timeA) return timeB - timeA;
+                return (a.id || '').localeCompare(b.id || '');
               });
 
-              const mergedPrev = currentCycleReading?.previousReading !== undefined
-                ? Math.max(Number(c.previousReading || 0), Number(currentCycleReading.previousReading))
-                : Number(c.previousReading || 0);
+              const enrichedConsumers: Consumer[] = issuedConsumers.map((c: Consumer) => {
+                const currentCycleReading = sortedLocal.find((r) => {
+                  const matchesAccount =
+                    r.consumerId === c.id ||
+                    (Boolean(r.accountNumber) &&
+                      Boolean(c.accountNumber) &&
+                      r.accountNumber.trim().toLowerCase() === c.accountNumber.trim().toLowerCase());
+                  if (!matchesAccount) return false;
 
-              return {
-                ...c,
-                previousReading: mergedPrev,
-                isReadThisMonth: !!currentCycleReading,
-                currentMonthReading: currentCycleReading,
-              };
-            });
+                  const isPending =
+                    r.approvalStatus === 'pending_approval' ||
+                    r.status === 'PENDING_SYNC';
+                  if (isPending) return true;
 
-            await DatabaseHelper.saveConsumers(enrichedConsumers);
-            const routeConsumers = this.activeRoutes && this.activeRoutes.length > 0
-              ? enrichedConsumers.filter((c: Consumer) => isConsumerInAssignedAreas(c, this.activeRoutes) && isValidatedForFieldReading(c))
-              : enrichedConsumers.filter(isValidatedForFieldReading);
-            pulledCount = routeConsumers.length;
+                  if (c.isReadThisMonth && (r.status === 'APPROVED' || r.approvalStatus === 'approved')) {
+                    return true;
+                  }
+                  if (Number(r.currentReading) > Number(c.previousReading) && (r.status === 'APPROVED' || r.approvalStatus === 'approved')) {
+                    return true;
+                  }
+                  return false;
+                });
+
+                const mergedPrev = currentCycleReading?.previousReading !== undefined
+                  ? Math.max(Number(c.previousReading || 0), Number(currentCycleReading.previousReading))
+                  : Number(c.previousReading || 0);
+
+                return {
+                  ...c,
+                  previousReading: mergedPrev,
+                  isReadThisMonth: !!currentCycleReading,
+                  currentMonthReading: currentCycleReading,
+                };
+              });
+
+              await DatabaseHelper.saveConsumers(enrichedConsumers);
+              const routeConsumers = enrichedConsumers.filter(isValidatedForFieldReading);
+              pulledCount = routeConsumers.length;
+            }
           }
+        } catch (pullErr) {
+          // Consumer records remain intact in local SQLite / IndexedDB
         }
-      } catch (pullErr) {
-        // Consumer records remain intact in local SQLite / IndexedDB
       }
 
       // 3. Authoritative Meter Reader Account Synchronization
@@ -540,41 +541,60 @@ export class SyncService {
         // Local reader accounts remain safe
       }
 
-      // 4. Synchronize Admin Reading Approvals from Central Server
-      try {
-        const readingsRes = await universalApiFetch('/api/readings', {
-          headers: { 'Accept': 'application/json' },
-        });
-        if (readingsRes.ok) {
-          const readingsData = await safeParseJson(readingsRes);
-          const sReadings: any[] = readingsData?.readings || readingsData?.data || [];
-          if (Array.isArray(sReadings) && sReadings.length > 0) {
-            for (const sr of sReadings) {
-              const ap = String(sr.approvalStatus || '').trim().toLowerCase();
-              const st = String(sr.status || '').trim().toLowerCase();
-              if (ap === 'approved' || st === 'approved' || st === 'verified') {
-                await DatabaseHelper.updateReadingApprovalStatus(sr.id || sr.accountNumber, 'approved', {
-                  accountNumber: sr.accountNumber,
-                  approvedBy: sr.approvedBy || 'Admin Supervisor',
-                  approvedAt: sr.approvedAt || sr.receivedAt || new Date().toISOString(),
-                  currentReading: sr.currentReading,
-                  previousReading: sr.previousReading,
-                  consumption: sr.consumption,
-                });
-              } else if (ap === 'rejected' || st === 'rejected') {
-                await DatabaseHelper.updateReadingApprovalStatus(sr.id || sr.accountNumber, 'rejected', {
-                  accountNumber: sr.accountNumber,
-                  currentReading: sr.currentReading,
-                  previousReading: sr.previousReading,
-                  consumption: sr.consumption,
-                  rejectionReason: sr.rejectionReason,
-                });
+      // 4. Synchronize Admin Reading Approvals from Central Server (scoped to active reader's assigned routes)
+      if (this.activeRoutes.length > 0) {
+        try {
+          const readingParams = new URLSearchParams();
+          readingParams.append('zones', this.activeRoutes.join(','));
+          const readingsRes = await universalApiFetch(`/api/readings?${readingParams.toString()}`, {
+            headers: {
+              'Accept': 'application/json',
+              'x-assigned-routes': this.activeRoutes.join(','),
+            },
+          });
+          if (readingsRes.ok) {
+            const readingsData = await safeParseJson(readingsRes);
+            const sReadings: any[] = readingsData?.readings || readingsData?.data || [];
+            if (Array.isArray(sReadings) && sReadings.length > 0) {
+              const routeConsumers = await DatabaseHelper.getAllConsumersForRoute(this.activeRoutes);
+              const routeAccSet = new Set(
+                routeConsumers.map((c) => (c.accountNumber || '').trim().toLowerCase()).filter(Boolean)
+              );
+
+              for (const sr of sReadings) {
+                const srArea = sr.barangay || sr.route || '';
+                const accKey = (sr.accountNumber || '').trim().toLowerCase();
+                const inRoute = srArea
+                  ? isConsumerInAssignedAreas({ barangay: srArea, routeCode: sr.routeCode }, this.activeRoutes)
+                  : (accKey ? routeAccSet.has(accKey) : false);
+                if (!inRoute) continue;
+
+                const ap = String(sr.approvalStatus || '').trim().toLowerCase();
+                const st = String(sr.status || '').trim().toLowerCase();
+                if (ap === 'approved' || st === 'approved' || st === 'verified') {
+                  await DatabaseHelper.updateReadingApprovalStatus(sr.id || sr.accountNumber, 'approved', {
+                    accountNumber: sr.accountNumber,
+                    approvedBy: sr.approvedBy || 'Admin Supervisor',
+                    approvedAt: sr.approvedAt || sr.receivedAt || new Date().toISOString(),
+                    currentReading: sr.currentReading,
+                    previousReading: sr.previousReading,
+                    consumption: sr.consumption,
+                  });
+                } else if (ap === 'rejected' || st === 'rejected') {
+                  await DatabaseHelper.updateReadingApprovalStatus(sr.id || sr.accountNumber, 'rejected', {
+                    accountNumber: sr.accountNumber,
+                    currentReading: sr.currentReading,
+                    previousReading: sr.previousReading,
+                    consumption: sr.consumption,
+                    rejectionReason: sr.rejectionReason,
+                  });
+                }
               }
             }
           }
+        } catch {
+          // Reading approvals sync safe
         }
-      } catch {
-        // Reading approvals sync safe
       }
 
       const pendingAfter = await DatabaseHelper.getPendingReadings();

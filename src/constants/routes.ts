@@ -54,6 +54,7 @@ export function extractReaderRoutes(reader: any): string[] {
     reader.assignedZones,
     reader.assignedBarangays,
     reader.coverageAreas,
+    reader.assignedAreas,
     reader.targetRoute,
     reader.zone,
     reader.area,
@@ -69,7 +70,11 @@ export function extractReaderRoutes(reader: any): string[] {
     // Split comma, semicolon, pipe, or slash separated lists (e.g. "Casinglot, Rosario")
     const parts = cleaned.split(/[,;|/]+/);
     for (const part of parts) {
-      let item = part.trim().replace(/^zone\s*[\d-]+\s*:\s*/i, '').trim();
+      let item = part
+        .trim()
+        .replace(/^zone\s*[\dA-Za-z-]+\s*[:\-–]\s*/i, '')
+        .replace(/^brgy\.?\s*/i, '')
+        .trim();
       if (!item) continue;
       // Map to official canonical Tagoloan barangay name when matched
       const canonical = TAGOLOAN_BARANGAYS.find(b => normalizeLocationName(b) === normalizeLocationName(item));
@@ -97,8 +102,8 @@ export function extractReaderRoutes(reader: any): string[] {
     } else if (typeof src === 'string') {
       pushToken(src);
     }
-    // Once we find non-empty routes in primary arrays/fields, still check remaining only if none found yet
-    if (collected.length > 0 && src === reader.assignedRoutes) {
+    // Continue checking fallbacks only if nothing has been collected yet
+    if (collected.length > 0) {
       break;
     }
   }
@@ -264,7 +269,7 @@ export function isConsumerInAssignedAreas(
   if (!consumer) return false;
   if (!assignedRoutes) return false;
 
-  const list = Array.isArray(assignedRoutes) ? assignedRoutes : assignedRoutes.split(',');
+  const list = Array.isArray(assignedRoutes) ? assignedRoutes : assignedRoutes.split(/[,;|/]+/);
   const allowed = list.map((r) => r.trim()).filter(Boolean);
 
   if (allowed.length === 0) return false;
@@ -282,7 +287,7 @@ export function isConsumerInAssignedAreas(
 
   return allowed.some((rawTarget) => {
     if (!rawTarget) return false;
-    const target = cleanRouteString(rawTarget.replace(/^zone\s*[\d-]+\s*:\s*/i, ''));
+    const target = cleanRouteString(rawTarget.replace(/^zone\s*[\dA-Za-z-]+\s*[:\-–]\s*/i, ''));
     if (!target) return false;
 
     if (target === 'all' || target === '*') return true;
@@ -294,16 +299,22 @@ export function isConsumerInAssignedAreas(
 
     // 2. Canonical mapping for Tagoloan official barangays
     for (const [key, meta] of Object.entries(BRGY_CANONICAL)) {
-      if (target === key || (target.length >= 4 && key.includes(target))) {
+      if (
+        target === key ||
+        (target.length >= 4 && !target.startsWith('zone') && !target.startsWith('purok') && key.includes(target))
+      ) {
         if (cBrgy === meta.brgy) return true;
         if (cBrgyId === meta.id) return true;
         if (cRoute.startsWith(meta.prefix)) return true;
       }
     }
 
-    // 3. Specific route code or sitio matches
-    if (cRoute && cRoute === target) return true;
-    if (cSitio && (cSitio === target || (target.length >= 5 && cSitio.includes(target)))) return true;
+    // 3. Specific route code or sitio matches (avoid generic "Zone 1" matching across different barangays)
+    const isGenericZoneToken = /^(zone|purok|sitio)\d*[a-z]?$/.test(target);
+    if (!isGenericZoneToken || !cBrgy) {
+      if (cRoute && cRoute === target) return true;
+      if (cSitio && (cSitio === target || (target.length >= 5 && cSitio.includes(target)))) return true;
+    }
     if (cBrgyId && cBrgyId === target) return true;
 
     // 4. Fallback if consumer has no barangay specified

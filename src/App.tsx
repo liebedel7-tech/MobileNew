@@ -12,6 +12,7 @@ import { DatabaseHelper } from './services/databaseHelper';
 import { SyncService } from './services/syncService';
 import { LoggerService } from './services/loggerService';
 import { WebSocketService, WSConnectionStatus } from './services/websocketService';
+import { extractReaderRoutes, isConsumerInAssignedAreas } from './constants/routes';
 import { WDTHeader } from './components/WDTHeader';
 import { WDTBottomNav } from './components/WDTBottomNav';
 import { MobileFrameWrapper } from './components/MobileFrameWrapper';
@@ -60,7 +61,12 @@ export function App() {
             localStorage.removeItem('wdt_reader_user');
             return null;
           }
-          return user;
+          const resolvedRoutes = extractReaderRoutes(user);
+          return {
+            ...user,
+            assignedRoutes: resolvedRoutes,
+            zone: resolvedRoutes.length > 0 ? resolvedRoutes.join(', ') : (user.zone || ''),
+          };
         }
       }
     } catch (e) {
@@ -259,6 +265,11 @@ export function App() {
     }
   }, []);
 
+  const allRouteConsumersRef = useRef<Consumer[]>([]);
+  useEffect(() => {
+    allRouteConsumersRef.current = allRouteConsumers;
+  }, [allRouteConsumers]);
+
   useEffect(() => {
     currentUserRef.current = currentUser;
   }, [currentUser]);
@@ -301,30 +312,46 @@ export function App() {
     []
   );
 
+  const resolveUserRoutes = useCallback((user: StaffUser | null): string[] => {
+    if (!user) return [];
+    return extractReaderRoutes(user);
+  }, []);
+
   const isEventInReaderScope = useCallback((payload: any): boolean => {
     const user = currentUserRef.current;
     if (!user) return false;
-    const routes = user.assignedRoutes && user.assignedRoutes.length > 0
-      ? user.assignedRoutes
-      : user.zone
-      ? [user.zone]
-      : [];
-    if (routes.length === 0) return true;
+    const routes = resolveUserRoutes(user);
+    if (routes.length === 0) return false;
+
     const targetArea = (
       payload?.barangay ||
+      payload?.route ||
       payload?.routeCode ||
       payload?.consumer?.barangay ||
       ''
     )
       .toString()
-      .toLowerCase()
       .trim();
-    if (!targetArea) return true;
-    return routes.some((r) => {
-      const rl = r.toLowerCase().trim();
-      return targetArea.includes(rl) || rl.includes(targetArea);
-    });
-  }, []);
+
+    if (targetArea) {
+      return isConsumerInAssignedAreas(
+        { barangay: targetArea, routeCode: payload?.routeCode || payload?.consumer?.routeCode },
+        routes
+      );
+    }
+
+    const acc = (payload?.accountNumber || payload?.consumer?.accountNumber || '').toString().trim().toLowerCase();
+    const cid = (payload?.consumerId || payload?.consumer?.id || '').toString().trim().toLowerCase();
+    if (acc || cid) {
+      return allRouteConsumersRef.current.some(
+        (c) =>
+          (acc && (c.accountNumber || '').trim().toLowerCase() === acc) ||
+          (cid && (c.id || '').trim().toLowerCase() === cid)
+      );
+    }
+
+    return false;
+  }, [resolveUserRoutes]);
 
   // Reload data helper (reads latest user from currentUserRef so mount listeners never use stale routes)
   const reloadData = useCallback(async () => {
@@ -332,54 +359,57 @@ export function App() {
     if (!activeUser) {
       commitConsumers([]);
       commitAllRouteConsumers([]);
-      const [r, l] = await Promise.all([
-        DatabaseHelper.getAllReadings(),
-        DatabaseHelper.getAllAuditLogs(),
-      ]);
-      commitReadings(r);
+      commitReadings([]);
+      const l = await DatabaseHelper.getAllAuditLogs();
       commitAuditLogs(l);
       return;
     }
 
-    const readerRoutes = activeUser.assignedRoutes || (activeUser.zone ? [activeUser.zone] : undefined);
+    const readerRoutes = resolveUserRoutes(activeUser);
     const [activeList, allList, r, l] = await Promise.all([
       DatabaseHelper.getConsumersForReader(readerRoutes),
       DatabaseHelper.getAllConsumersForRoute(readerRoutes),
-      DatabaseHelper.getAllReadings(),
+      DatabaseHelper.getReadingsForReader(readerRoutes),
       DatabaseHelper.getAllAuditLogs(),
     ]);
     commitConsumers(activeList);
     commitAllRouteConsumers(allList);
     commitReadings(r);
     commitAuditLogs(l);
-  }, [commitConsumers, commitAllRouteConsumers, commitReadings, commitAuditLogs]);
+  }, [commitConsumers, commitAllRouteConsumers, commitReadings, commitAuditLogs, resolveUserRoutes]);
 
   // Initialize DB, WebSocket and background services
   useEffect(() => {
     const initApp = async () => {
-      // Initialize DatabaseHelper (loads default Tagoloan seed data if empty)
-      await DatabaseHelper.init();
-      
       const user = currentUserRef.current;
-      const routes = user?.assignedRoutes || (user?.zone ? [user.zone] : undefined);
-      const [initialConsumers, initialAllRouteConsumers, allReadings, allLogs] = await Promise.all([
+      const routes = resolveUserRoutes(user);
+
+      // Configure SyncService active reader & routes BEFORE init/auto-sync runs
+      if (user) {
+        SyncService.setActiveReader(user);
+        SyncService.setActiveRoutes(routes);
+      } else {
+        SyncService.setActiveReader(null);
+        SyncService.setActiveRoutes([]);
+      }
+
+      // Initialize DatabaseHelper scoped strictly to the active reader's assigned routes
+      await DatabaseHelper.init(routes, user);
+
+      const [initialConsumers, initialAllRouteConsumers, scopedReadings, allLogs] = await Promise.all([
         user ? DatabaseHelper.getConsumersForReader(routes) : Promise.resolve([]),
         user ? DatabaseHelper.getAllConsumersForRoute(routes) : Promise.resolve([]),
-        DatabaseHelper.getAllReadings(),
+        user ? DatabaseHelper.getReadingsForReader(routes) : Promise.resolve([]),
         DatabaseHelper.getAllAuditLogs(),
       ]);
 
       commitConsumers(initialConsumers);
       commitAllRouteConsumers(initialAllRouteConsumers);
-      commitReadings(allReadings);
+      commitReadings(scopedReadings);
       commitAuditLogs(allLogs);
 
       // Start Sync engine
       SyncService.init();
-      if (user) {
-        SyncService.setActiveReader(user);
-        SyncService.setActiveRoutes(routes || ['Poblacion']);
-      }
       SyncService.startAutoSync();
 
       // Initialize Real-time WebSocket engine
@@ -407,14 +437,15 @@ export function App() {
 
       const user = currentUserRef.current;
       if (user) {
-        const routes = user.assignedRoutes || (user.zone ? [user.zone] : undefined);
+        const routes = resolveUserRoutes(user);
         DatabaseHelper.getConsumersForReader(routes).then(commitConsumers);
         DatabaseHelper.getAllConsumersForRoute(routes).then(commitAllRouteConsumers);
+        DatabaseHelper.getReadingsForReader(routes).then(commitReadings);
       } else {
         commitConsumers([]);
         commitAllRouteConsumers([]);
+        commitReadings([]);
       }
-      DatabaseHelper.getAllReadings().then(commitReadings);
       DatabaseHelper.getAllAuditLogs().then(commitAuditLogs);
     });
 
@@ -691,7 +722,7 @@ export function App() {
       unsubscribeWSEvents();
       SyncService.stopAutoSync();
     };
-  }, [commitConsumers, commitAllRouteConsumers, commitReadings, commitAuditLogs, isEventInReaderScope, pushAdminAlert, reloadData]);
+  }, [commitConsumers, commitAllRouteConsumers, commitReadings, commitAuditLogs, isEventInReaderScope, pushAdminAlert, reloadData, resolveUserRoutes]);
 
   // Unified Navigation with Process Loading Screen and WebSocket Dispatcher
   const navigateTo = (
@@ -749,65 +780,73 @@ export function App() {
 
   // Handlers
   const handleLogin = async (user: StaffUser) => {
-    currentUserRef.current = user;
-    setCurrentUser(user);
+    const routes = extractReaderRoutes(user);
+    const normalizedUser: StaffUser = {
+      ...user,
+      assignedRoutes: routes,
+      zone: routes.length > 0 ? routes.join(', ') : (user.zone || ''),
+    };
+
+    currentUserRef.current = normalizedUser;
+    setCurrentUser(normalizedUser);
 
     // Persist session so user remains logged in when exiting app without signing out
     try {
-      localStorage.setItem('twd_active_user', JSON.stringify(user));
-      localStorage.setItem('wdt_reader_user', JSON.stringify(user));
+      localStorage.setItem('twd_active_user', JSON.stringify(normalizedUser));
+      localStorage.setItem('wdt_reader_user', JSON.stringify(normalizedUser));
       localStorage.setItem('twd_active_screen_v1', 'dashboard');
     } catch (e) {
       console.warn('Failed to persist user session:', e);
     }
     
     // Configure background sync & database queries strictly for reader's coverage zones
-    const routes = user.assignedRoutes || (user.zone ? [user.zone] : ['Poblacion']);
+    SyncService.setActiveReader(normalizedUser);
     SyncService.setActiveRoutes(routes);
-    SyncService.setActiveReader(user);
 
     // Broadcast login over WebSocket
     WebSocketService.send('FIELD_STAFF_ACTIVITY', {
       action: 'LOGIN',
-      readerId: user.id,
-      readerName: user.name,
+      readerId: normalizedUser.id,
+      readerName: normalizedUser.name,
       timestamp: new Date().toISOString(),
     });
 
     await LoggerService.logAction(
       'STAFF_LOGIN',
-      user.id,
-      user.name,
-      `Field Reader ${user.name} logged into WDT Mobile Terminal (Coverage: ${routes.join(', ')}).`
+      normalizedUser.id,
+      normalizedUser.name,
+      `Field Reader ${normalizedUser.name} logged into WDT Mobile Terminal (Coverage: ${routes.length > 0 ? routes.join(', ') : 'None'}).`
     );
     
     navigateTo('dashboard', {
       type: 'login',
       title: 'Authenticating Field Reader',
-      subtitle: `Welcome, ${user.name} (${user.role})`,
+      subtitle: `Welcome, ${normalizedUser.name} (${normalizedUser.role})`,
       durationMs: 380,
     });
 
-    const [assignedConsumers, allAssignedConsumers, allReadings, allLogs] = await Promise.all([
+    const [assignedConsumers, allAssignedConsumers, scopedReadings, allLogs] = await Promise.all([
       DatabaseHelper.getConsumersForReader(routes),
       DatabaseHelper.getAllConsumersForRoute(routes),
-      DatabaseHelper.getAllReadings(),
+      DatabaseHelper.getReadingsForReader(routes),
       DatabaseHelper.getAllAuditLogs(),
     ]);
     commitConsumers(assignedConsumers);
     commitAllRouteConsumers(allAssignedConsumers);
-    commitReadings(allReadings);
+    commitReadings(scopedReadings);
     commitAuditLogs(allLogs);
 
     // Trigger instant targeted sync for assigned coverage areas
     SyncService.syncNow()
       .then(async () => {
-        const [freshActive, freshAll] = await Promise.all([
+        const [freshActive, freshAll, freshReadings] = await Promise.all([
           DatabaseHelper.getConsumersForReader(routes),
           DatabaseHelper.getAllConsumersForRoute(routes),
+          DatabaseHelper.getReadingsForReader(routes),
         ]);
         commitConsumers(freshActive);
         commitAllRouteConsumers(freshAll);
+        commitReadings(freshReadings);
       })
       .catch(() => {});
   };
@@ -843,6 +882,7 @@ export function App() {
     setCurrentUser(null);
     commitConsumers([]);
     commitAllRouteConsumers([]);
+    commitReadings([]);
 
     setLoadingProcess({
       type: 'logout',
@@ -1004,8 +1044,10 @@ export function App() {
       durationMs: 450,
     });
 
+    const activeUser = currentUserRef.current;
+    const routes = resolveUserRoutes(activeUser);
     await DatabaseHelper.clearAllData();
-    await DatabaseHelper.init();
+    await DatabaseHelper.init(routes, activeUser);
     await reloadData();
 
     WebSocketService.notifyProcessEvent('DATABASE_RESET', 'COMPLETED', {
@@ -1433,13 +1475,22 @@ export function App() {
                 currentUser={currentUser}
                 onNavigate={navigateTo}
                 onSwitchUser={(user) => {
+                  const routes = extractReaderRoutes(user);
+                  const normalizedUser: StaffUser = {
+                    ...user,
+                    assignedRoutes: routes,
+                    zone: routes.length > 0 ? routes.join(', ') : (user.zone || ''),
+                  };
                   try {
-                    localStorage.setItem('twd_active_user', JSON.stringify(user));
-                    localStorage.setItem('wdt_reader_user', JSON.stringify(user));
+                    localStorage.setItem('twd_active_user', JSON.stringify(normalizedUser));
+                    localStorage.setItem('wdt_reader_user', JSON.stringify(normalizedUser));
                   } catch {}
-                  setCurrentUser(user);
-                  SyncService.setActiveReader(user);
+                  currentUserRef.current = normalizedUser;
+                  setCurrentUser(normalizedUser);
+                  SyncService.setActiveReader(normalizedUser);
+                  SyncService.setActiveRoutes(routes);
                   reloadData();
+                  SyncService.syncNow().then(() => reloadData()).catch(() => {});
                 }}
               />
             </ScreenErrorBoundary>

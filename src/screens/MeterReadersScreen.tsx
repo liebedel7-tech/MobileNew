@@ -724,14 +724,15 @@ export const MeterReadersScreen: React.FC<MeterReadersScreenProps> = ({
                         <button
                           type="button"
                           onClick={() => {
+                            const routes = extractReaderRoutes(reader);
                             onSwitchUser({
                               id: reader.id,
                               employeeId: reader.employeeId,
                               username: reader.username,
                               name: reader.name,
                               role: 'Meter Reader I',
-                              zone: (reader.assignedRoutes || ['Poblacion']).join(', '),
-                              assignedRoutes: reader.assignedRoutes || ['Poblacion'],
+                              zone: routes.join(', '),
+                              assignedRoutes: routes,
                               status: 'active',
                             });
                             onNavigate('dashboard');

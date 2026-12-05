@@ -2232,7 +2232,14 @@ app.get(['/api/consumers', '/api/sync/pull', '/consumers', '/sync/pull'], async 
       data: outputConsumers, // Support both 'consumers' and 'data' envelope keys
     });
   } catch (err: any) {
+    const headerRoutes = (req.headers['x-assigned-routes'] || req.headers['x-routes'] || '') as string;
+    const zonesParam = (req.query.zones || req.query.zone || req.query.barangay || req.query.routes || req.query.route || headerRoutes || '') as string;
+    const fallbackRoutes = zonesParam && zonesParam.toLowerCase() !== 'all' && zonesParam !== '*'
+      ? zonesParam.split(',').map((s: string) => s.trim()).filter(Boolean)
+      : null;
+
     const defaultValidated = INITIAL_CONSUMERS
+      .filter((c) => !fallbackRoutes || fallbackRoutes.length === 0 || isConsumerInAssignedAreas(c, fallbackRoutes))
       .map(c => {
         const cleanMeter = (c.meterNumber || c.meterSerial || '').toUpperCase();
         const matched = INITIAL_METERS.find(m => m.meterNumber.toUpperCase() === cleanMeter);
@@ -2245,7 +2252,7 @@ app.get(['/api/consumers', '/api/sync/pull', '/consumers', '/sync/pull'], async 
 
     res.json({
       success: true,
-      coverageZones: 'ALL',
+      coverageZones: zonesParam || 'ALL',
       count: defaultValidated.length,
       timestamp: new Date().toISOString(),
       consumers: defaultValidated,
@@ -3217,14 +3224,27 @@ app.get(['/api/readings', '/readings'], async (req, res) => {
   if (!isTestSuiteRequest(req)) {
     await syncReadingsFromCentral(false);
   }
-  const { approvalStatus, status, readerId, accountNumber } = req.query;
+  const { approvalStatus, status, readerId, accountNumber, zones, zone, barangay } = req.query;
+  const headerRoutes = (req.headers['x-assigned-routes'] || req.headers['x-routes'] || '') as string;
+  const zonesParam = (zones || zone || barangay || headerRoutes || '') as string;
+  const allowedRoutes =
+    zonesParam && zonesParam.toLowerCase() !== 'all' && zonesParam !== '*'
+      ? zonesParam.split(',').map((s: string) => s.trim()).filter(Boolean)
+      : null;
+
   let list = [...serverReadings];
+
+  if (allowedRoutes && allowedRoutes.length > 0) {
+    list = list.filter((r: any) =>
+      isConsumerInAssignedAreas({ barangay: r.barangay || r.route, routeCode: r.routeCode }, allowedRoutes)
+    );
+  }
 
   if (approvalStatus && typeof approvalStatus === 'string' && approvalStatus !== 'all') {
     list = list.filter((r: any) => (r.approvalStatus || 'pending_approval') === approvalStatus);
   }
 
-  if (status && typeof status === 'string' && status !== 'all') {
+  if (status && typeof status === 'string' && status.toLowerCase() !== 'all') {
     list = list.filter((r: any) => (r.status || '').toLowerCase() === status.toLowerCase());
   }
 

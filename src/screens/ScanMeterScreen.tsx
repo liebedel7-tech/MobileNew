@@ -34,6 +34,7 @@ import {
   formatOdometerReading,
   cleanOdometerInput,
   parseOdometerReading,
+  extractReaderRoutes,
 } from '../constants/routes';
 import { OCRService, OCRResult } from '../services/ocrService';
 import { RealTimeScanner } from '../services/realTimeScanner';
@@ -159,7 +160,7 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
   }, []);
 
   const refreshConsumers = useCallback(async () => {
-    const routes = currentUser?.assignedRoutes || (currentUser?.zone ? [currentUser.zone] : undefined);
+    const routes = extractReaderRoutes(currentUser);
     const [activeList, fullList] = await Promise.all([
       DatabaseHelper.getConsumersForReader(routes),
       DatabaseHelper.getAllConsumersForRoute(routes),
@@ -895,7 +896,7 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
           setIdentifiedEntities(entities);
 
           // Step A: Check if direct tag or serial matches database strictly within assigned routes
-          const readerRoutes = currentUser?.assignedRoutes || (currentUser?.zone ? [currentUser.zone] : undefined);
+          const readerRoutes = extractReaderRoutes(currentUser);
           let matched = await DatabaseHelper.getConsumerByTagOrMeterNumber(tag, readerRoutes);
 
           // Step B: Check other entities detected

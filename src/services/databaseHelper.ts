@@ -280,14 +280,18 @@ export class DatabaseHelper {
    * are strictly excluded.
    */
   static async getConsumersForReader(routes?: string[] | string | null): Promise<Consumer[]> {
-    const all = await this.getAllConsumers();
-    if (!routes) return all.filter(isValidatedForFieldReading);
+    const normalizedRoutes = Array.isArray(routes)
+      ? routes.map((r) => String(r || '').trim()).filter(Boolean)
+      : typeof routes === 'string'
+      ? routes.split(/[,;|/]+/).map((r) => r.trim()).filter(Boolean)
+      : [];
 
-    if (Array.isArray(routes) && routes.length === 0) {
+    if (normalizedRoutes.length === 0) {
       return [];
     }
 
-    return all.filter((c) => isValidatedForFieldReading(c) && isConsumerInAssignedAreas(c, routes));
+    const all = await this.getAllConsumers();
+    return all.filter((c) => isValidatedForFieldReading(c) && isConsumerInAssignedAreas(c, normalizedRoutes));
   }
 
   /**
@@ -295,19 +299,32 @@ export class DatabaseHelper {
    * Useful for viewing status breakdowns or understanding why certain meters are locked.
    */
   static async getAllConsumersForRoute(routes?: string[] | string | null): Promise<Consumer[]> {
+    const normalizedRoutes = Array.isArray(routes)
+      ? routes.map((r) => String(r || '').trim()).filter(Boolean)
+      : typeof routes === 'string'
+      ? routes.split(/[,;|/]+/).map((r) => r.trim()).filter(Boolean)
+      : [];
+
+    if (normalizedRoutes.length === 0) return [];
+
     const all = await this.getAllConsumers();
-    if (!routes) return all;
-    if (Array.isArray(routes) && routes.length === 0) return [];
-    return all.filter((c) => isConsumerInAssignedAreas(c, routes));
+    return all.filter((c) => isConsumerInAssignedAreas(c, normalizedRoutes));
   }
 
   /**
    * Returns deactivated or disabled consumers on the assigned route.
    */
   static async getDeactivatedConsumersForReader(routes?: string[] | string | null): Promise<Consumer[]> {
+    const normalizedRoutes = Array.isArray(routes)
+      ? routes.map((r) => String(r || '').trim()).filter(Boolean)
+      : typeof routes === 'string'
+      ? routes.split(/[,;|/]+/).map((r) => r.trim()).filter(Boolean)
+      : [];
+
+    if (normalizedRoutes.length === 0) return [];
+
     const all = await this.getAllConsumers();
-    if (!routes) return all.filter((c) => !isValidatedForFieldReading(c));
-    return all.filter((c) => !isValidatedForFieldReading(c) && isConsumerInAssignedAreas(c, routes));
+    return all.filter((c) => !isValidatedForFieldReading(c) && isConsumerInAssignedAreas(c, normalizedRoutes));
   }
 
   /**
@@ -785,6 +802,56 @@ export class DatabaseHelper {
   }
 
   /**
+   * Returns only readings that belong to the meter reader's assigned barangays/routes.
+   */
+  static async getReadingsForReader(routes?: string[] | string | null): Promise<MeterReading[]> {
+    const normalizedRoutes = Array.isArray(routes)
+      ? routes.map((r) => String(r || '').trim()).filter(Boolean)
+      : typeof routes === 'string'
+      ? routes.split(/[,;|/]+/).map((r) => r.trim()).filter(Boolean)
+      : [];
+
+    if (normalizedRoutes.length === 0) {
+      return [];
+    }
+
+    const [allReadings, routeConsumers] = await Promise.all([
+      this.getAllReadings(),
+      this.getAllConsumersForRoute(normalizedRoutes),
+    ]);
+
+    const routeAccounts = new Set<string>();
+    const routeConsumerIds = new Set<string>();
+    const routeMeters = new Set<string>();
+
+    for (const c of routeConsumers) {
+      if (c.accountNumber) routeAccounts.add(c.accountNumber.trim().toLowerCase());
+      if (c.id) routeConsumerIds.add(c.id.trim().toLowerCase());
+      if (c.meterNumber) routeMeters.add(c.meterNumber.trim().toLowerCase());
+      if (c.meterSerial) routeMeters.add(c.meterSerial.trim().toLowerCase());
+    }
+
+    return allReadings.filter((r) => {
+      const hasAreaTag = Boolean(r.barangay || (r as any).route || r.routeCode);
+      if (hasAreaTag) {
+        return isConsumerInAssignedAreas(
+          { barangay: r.barangay || (r as any).route, routeCode: r.routeCode },
+          normalizedRoutes
+        );
+      }
+
+      const acc = (r.accountNumber || '').trim().toLowerCase();
+      const cid = (r.consumerId || '').trim().toLowerCase();
+      const meter = (r.meterSerial || r.meterNumber || '').trim().toLowerCase();
+      return (
+        (acc && routeAccounts.has(acc)) ||
+        (cid && routeConsumerIds.has(cid)) ||
+        (meter && routeMeters.has(meter))
+      );
+    });
+  }
+
+  /**
    * Checks whether a consumer has a reading currently awaiting Admin approval.
    * If true, mobile cannot read or send another reading until admin approves this reading.
    */
@@ -1245,17 +1312,18 @@ export class DatabaseHelper {
   // Initial Seed Consumers for Tagoloan Water District (WDT), Misamis Oriental (All Barangays)
   private static DEFAULT_SEED_CONSUMERS: Consumer[] = [...(FULL_SEED_CONSUMERS as unknown as Consumer[])];
 
-  // Initialize Database Helper and synchronize real consumers from server
-  static async init(): Promise<void> {
+  // Initialize Database Helper and synchronize real consumers strictly for active reader routes
+  static async init(
+    routes?: string[] | string | null,
+    reader?: { id?: string; username?: string } | null
+  ): Promise<void> {
     try {
       const existing = await this.getAllConsumers();
-      // If store is empty or contains legacy partial data (< 30 consumers)
       const needsFullSync = !existing || existing.length < 30;
 
       if (needsFullSync) {
         await this.saveConsumers(this.DEFAULT_SEED_CONSUMERS);
       } else {
-        // Automatically merge any newly added seed consumers into existing local storage
         const missing = this.DEFAULT_SEED_CONSUMERS.filter(
           (sc) => !existing.some((ec) => ec.id === sc.id || ec.accountNumber === sc.accountNumber)
         );
@@ -1264,23 +1332,46 @@ export class DatabaseHelper {
         }
       }
 
-      // Ensure historical readings ledger is seeded for all consumers
       const existingReadings = await this.getAllReadings();
       if (!existingReadings || existingReadings.length === 0) {
         await this.saveReadingsBatch(SEED_HISTORICAL_READINGS);
       }
 
-      try {
-        const res = await universalApiFetch('/api/consumers?includeInactive=true');
-        if (res.ok) {
-          const data = await res.json();
-          const serverConsumers = data?.consumers || data?.data;
-          if (Array.isArray(serverConsumers) && serverConsumers.length > 0) {
-            await this.saveConsumers(serverConsumers);
+      const normalizedRoutes = Array.isArray(routes)
+        ? routes.map((r) => String(r || '').trim()).filter(Boolean)
+        : typeof routes === 'string'
+        ? routes.split(/[,;|/]+/).map((r) => r.trim()).filter(Boolean)
+        : [];
+
+      // Only pull consumer updates from the server when a logged-in reader's assigned routes are known
+      if (normalizedRoutes.length > 0) {
+        try {
+          const params = new URLSearchParams();
+          params.append('zones', normalizedRoutes.join(','));
+          params.append('includeInactive', 'true');
+          if (reader?.id) params.append('readerId', reader.id);
+          if (reader?.username) params.append('username', reader.username);
+
+          const res = await universalApiFetch(`/api/consumers?${params.toString()}`, {
+            headers: {
+              'Accept': 'application/json',
+              ...(reader?.id ? { 'x-reader-id': reader.id } : {}),
+              'x-assigned-routes': normalizedRoutes.join(','),
+            },
+          });
+          if (res.ok) {
+            const data = await res.json();
+            const serverConsumers = data?.consumers || data?.data;
+            if (Array.isArray(serverConsumers) && serverConsumers.length > 0) {
+              const scoped = serverConsumers.filter((c) => isConsumerInAssignedAreas(c, normalizedRoutes));
+              if (scoped.length > 0) {
+                await this.saveConsumers(scoped);
+              }
+            }
           }
+        } catch {
+          // Offline fallback is already loaded
         }
-      } catch {
-        // Offline fallback is already loaded
       }
     } catch (err) {
       console.warn('DatabaseHelper init error:', err);

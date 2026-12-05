@@ -15,7 +15,9 @@ import {
 } from 'lucide-react';
 import { Consumer, ActiveScreen, StaffUser, MeterReading } from '../types';
 import {
-  TAGOLOAN_BARANGAYS,
+  extractReaderRoutes,
+  isConsumerInAssignedAreas,
+  areLocationsEqual,
   isValidatedForFieldReading,
   getConsumerDeactivationReason,
   isConsumerDisconnected,
@@ -314,13 +316,14 @@ export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
     return () => window.removeEventListener('resize', updateHeight);
   }, []);
 
+  const readerRoutes = useMemo(() => extractReaderRoutes(currentUser), [currentUser]);
+
   useEffect(() => {
     if (allRouteConsumersProp !== undefined) return;
-    const routes = currentUser?.assignedRoutes || (currentUser?.zone ? [currentUser.zone] : undefined);
-    DatabaseHelper.getAllConsumersForRoute(routes).then((list) => {
+    DatabaseHelper.getAllConsumersForRoute(readerRoutes).then((list) => {
       setFallbackAllConsumers(list);
     });
-  }, [allRouteConsumersProp, consumers, currentUser]);
+  }, [allRouteConsumersProp, consumers, readerRoutes]);
 
   const effectiveAllRouteConsumers =
     allRouteConsumersProp !== undefined
@@ -380,24 +383,40 @@ export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
       });
     };
 
+    const routeFiltered = (raw: Consumer[]) =>
+      readerRoutes.length > 0 ? raw.filter((c) => isConsumerInAssignedAreas(c, readerRoutes)) : [];
+
     const allSorted = dedupeAndSort(
-      effectiveAllRouteConsumers.length > 0 ? effectiveAllRouteConsumers : consumers
+      routeFiltered(effectiveAllRouteConsumers.length > 0 ? effectiveAllRouteConsumers : consumers)
     );
     const activeSorted = dedupeAndSort(
-      (consumers.length > 0 ? consumers : allSorted).filter(isValidatedForFieldReading)
+      routeFiltered(consumers.length > 0 ? consumers : allSorted).filter(isValidatedForFieldReading)
     );
     return {
       activeConsumers: activeSorted,
       searchableAllConsumers: allSorted,
     };
-  }, [consumers, effectiveAllRouteConsumers]);
+  }, [consumers, effectiveAllRouteConsumers, readerRoutes]);
 
-  const barangays = useMemo(() => {
-    const list = Array.from(
-      new Set([...TAGOLOAN_BARANGAYS, ...searchableAllConsumers.map((c) => c.barangay)])
-    ).filter(Boolean);
-    return ['ALL', ...list.sort()];
-  }, [searchableAllConsumers]);
+  const assignedAreaOptions = useMemo(() => {
+    if (readerRoutes.length > 0) {
+      return [...readerRoutes].sort((a, b) => a.localeCompare(b));
+    }
+    return Array.from(new Set(searchableAllConsumers.map((c) => c.barangay).filter(Boolean))).sort();
+  }, [readerRoutes, searchableAllConsumers]);
+
+  useEffect(() => {
+    if (assignedAreaOptions.length <= 1) {
+      if (selectedBarangay !== 'ALL') setSelectedBarangay('ALL');
+      return;
+    }
+    if (
+      selectedBarangay !== 'ALL' &&
+      !assignedAreaOptions.some((b) => areLocationsEqual(b, selectedBarangay))
+    ) {
+      setSelectedBarangay('ALL');
+    }
+  }, [assignedAreaOptions, selectedBarangay]);
 
   const trimmedQuery = searchTerm.trim();
 
@@ -419,7 +438,8 @@ export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
 
       if (!matchSearch) return false;
 
-      const matchBarangay = selectedBarangay === 'ALL' || c.barangay === selectedBarangay;
+      const matchBarangay =
+        selectedBarangay === 'ALL' || areLocationsEqual(c.barangay || '', selectedBarangay);
       if (!matchBarangay) return false;
 
       const isReady = isValidatedForFieldReading(c);
@@ -518,9 +538,9 @@ export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
           </div>
           {currentUser && (
             <span className="text-xs font-mono text-sky-300 font-semibold shrink-0 truncate max-w-[45%]">
-              {currentUser.assignedRoutes && currentUser.assignedRoutes.length > 0
-                ? currentUser.assignedRoutes.join(', ')
-                : currentUser.zone || 'All Routes'}
+              {readerRoutes.length > 0
+                ? readerRoutes.join(', ')
+                : currentUser.zone || 'Assigned Area'}
             </span>
           )}
         </div>
@@ -568,18 +588,26 @@ export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
             </button>
           </div>
 
-          <select
-            value={selectedBarangay}
-            onChange={(e) => setSelectedBarangay(e.target.value)}
-            aria-label="Filter by Tagoloan Barangay"
-            className="w-full sm:w-auto sm:ml-auto bg-slate-900 border border-slate-800 text-xs font-semibold text-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-sky-500"
-          >
-            {barangays.map((b) => (
-              <option key={b} value={b}>
-                {b === 'ALL' ? 'All Barangays' : `Brgy. ${b}`}
-              </option>
-            ))}
-          </select>
+          {assignedAreaOptions.length > 1 ? (
+            <select
+              value={selectedBarangay}
+              onChange={(e) => setSelectedBarangay(e.target.value)}
+              aria-label="Filter by Assigned Barangay"
+              className="w-full sm:w-auto sm:ml-auto bg-slate-900 border border-slate-800 text-xs font-semibold text-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-sky-500"
+            >
+              <option value="ALL">All Assigned Areas ({assignedAreaOptions.length})</option>
+              {assignedAreaOptions.map((b) => (
+                <option key={b} value={b}>
+                  Brgy. {b}
+                </option>
+              ))}
+            </select>
+          ) : assignedAreaOptions.length === 1 ? (
+            <div className="sm:ml-auto flex items-center gap-1.5 text-xs font-semibold text-sky-300 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 shrink-0">
+              <MapPin className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span>Brgy. {assignedAreaOptions[0]}</span>
+            </div>
+          ) : null}
         </div>
 
         {blockedSearchMatchCount > 0 && (

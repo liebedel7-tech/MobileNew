@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Consumer, MeterReading, StaffUser, SyncState, ActiveScreen } from '../types';
 import {
+  extractReaderRoutes,
   formatOdometerReading,
   isValidatedForFieldReading,
   isConsumerDisconnected,
@@ -111,10 +112,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   // Latest 3 reading submissions for quick verification status check
   const recentReadings = deduplicatedReadings.slice(0, 3);
 
+  const assignedRoutes = extractReaderRoutes(user);
   const routeLabel =
-    user?.assignedRoutes && user.assignedRoutes.length > 0
-      ? user.assignedRoutes.join(', ')
-      : user?.zone || 'All Routes';
+    assignedRoutes.length > 0
+      ? assignedRoutes.join(', ')
+      : user?.zone || 'Assigned Area';
 
   // SVG circular progress ring geometry
   const ringRadius = 32;
