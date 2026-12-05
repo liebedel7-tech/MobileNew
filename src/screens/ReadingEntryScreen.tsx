@@ -50,6 +50,7 @@ interface ReadingEntryScreenProps {
   initialPhotoUrl?: string;
   initialOcrConfidence?: number;
   onSaveReading: (reading: MeterReading) => Promise<void> | void;
+  onReloadData?: () => Promise<void> | void;
   onNavigate: (screen: ActiveScreen) => void;
   onScanWithCamera: (consumer: Consumer) => void;
   onSelectNextConsumer?: (consumer: Consumer) => void;
@@ -63,6 +64,7 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
   initialPhotoUrl,
   initialOcrConfidence,
   onSaveReading,
+  onReloadData,
   onNavigate,
   onScanWithCamera,
   onSelectNextConsumer,
@@ -130,15 +132,19 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
     };
   }, [consumer.id, consumer.accountNumber, consumer.meterNumber, consumer.meterSerial]);
 
-  // Find next unread consumer on route
+  // Find next unread & field-readable consumer on route
   const nextConsumer = useMemo(() => {
     if (!allConsumers || allConsumers.length === 0) return null;
     const currentIndex = allConsumers.findIndex((c) => c.id === consumer.id);
     for (let i = currentIndex + 1; i < allConsumers.length; i++) {
-      if (!allConsumers[i].isReadThisMonth) return allConsumers[i];
+      if (isValidatedForFieldReading(allConsumers[i]) && !allConsumers[i].isReadThisMonth) {
+        return allConsumers[i];
+      }
     }
     for (let i = 0; i < currentIndex; i++) {
-      if (!allConsumers[i].isReadThisMonth) return allConsumers[i];
+      if (isValidatedForFieldReading(allConsumers[i]) && !allConsumers[i].isReadThisMonth) {
+        return allConsumers[i];
+      }
     }
     return null;
   }, [allConsumers, consumer.id]);
@@ -391,13 +397,17 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
           timestamp: now.toISOString(),
         });
       }
+
+      if (onReloadData) {
+        await onReloadData();
+      }
     } catch {
       setSendSuccess(true);
       setSendFeedback('Saved securely to handheld database. Ready for sync.');
     }
 
     setIsSaving(false);
-    setSavedReading(newReading);
+    setSavedReading({ ...newReading });
   };
 
   // Handle Explicit "Send to Admin Dashboard" action
@@ -422,6 +432,7 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
         } else if (result.centralForwarded === false) {
           setSendFeedback('Saved locally & retrying Central Admin Approval queue...');
         } else {
+          setSavedReading((prev) => prev ? { ...prev, status: 'SYNCED' } : null);
           setSendFeedback('Reading successfully submitted to Central Admin Dashboard for review & approval.');
         }
         
@@ -445,6 +456,10 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
             timestamp: new Date().toISOString(),
           });
         }
+
+        if (onReloadData) {
+          await onReloadData();
+        }
       } else {
         setSendFeedback(result.message || 'Queued locally in offline database.');
       }
@@ -463,7 +478,7 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
     const isRejected = savedReading.approvalStatus === 'rejected' || savedReading.status === 'REJECTED';
 
     return (
-      <div className="p-3 sm:p-5 max-w-2xl mx-auto w-full space-y-4 pb-24 animate-in fade-in zoom-in-95 duration-200">
+      <div className="p-3.5 sm:p-5 max-w-4xl mx-auto w-full space-y-4 pb-24">
         {/* Status Confirmation Banner */}
         <div className="bg-gradient-to-b from-slate-900 to-slate-950 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl text-center space-y-4 relative overflow-hidden">
           <div className={`absolute top-0 right-0 transform translate-x-4 -translate-y-4 w-32 h-32 rounded-full blur-2xl pointer-events-none ${
@@ -704,7 +719,7 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
   // REGULAR READING ENTRY FORM
   // -------------------------------------------------------------
   return (
-    <div className="p-3 sm:p-4 max-w-3xl mx-auto w-full space-y-4 pb-20">
+    <div className="p-3.5 sm:p-5 max-w-4xl mx-auto w-full space-y-4 pb-20">
       {/* Top Header */}
       <div className="flex items-center justify-between">
         <button
@@ -888,7 +903,7 @@ export const ReadingEntryScreen: React.FC<ReadingEntryScreenProps> = ({
 
           {/* Validation Rule Alert: Present Reading >= Previous Reading */}
           {isReadingInvalid && (
-            <div className="p-3.5 bg-red-950/80 border-2 border-red-500/80 rounded-xl text-xs sm:text-sm text-red-200 flex items-start gap-2.5 animate-in fade-in slide-in-from-top-1">
+            <div className="p-3.5 bg-red-950/80 border-2 border-red-500/80 rounded-xl text-xs sm:text-sm text-red-200 flex items-start gap-2.5">
               <AlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <strong className="text-red-300 font-bold block text-sm">

@@ -10,7 +10,8 @@ import {
   RefreshCw,
   ShieldCheck,
   ChevronRight,
-  Lock
+  Lock,
+  X
 } from 'lucide-react';
 import { MeterReading, ActiveScreen, Consumer } from '../types';
 import {
@@ -272,7 +273,6 @@ const VirtualizedReadingRow = ({
 interface HistoryScreenProps {
   readings: MeterReading[];
   consumers?: Consumer[];
-  scrollContainer?: HTMLElement | null;
   onNavigate: (screen: ActiveScreen) => void;
   onSelectConsumer?: (consumer: Consumer) => void;
   onReload?: () => void;
@@ -281,7 +281,6 @@ interface HistoryScreenProps {
 export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   readings,
   consumers = [],
-  scrollContainer,
   onNavigate,
   onSelectConsumer,
   onReload,
@@ -290,20 +289,28 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   const [filterApproval, setFilterApproval] = useState<'ALL' | 'pending' | 'approved' | 'rejected'>('ALL');
   const [isCheckingApprovals, setIsCheckingApprovals] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
+  const listViewportRef = React.useRef<HTMLDivElement | null>(null);
+  const [listHeight, setListHeight] = useState<number>(460);
 
   useEffect(() => {
-    let isMounted = true;
-    SyncService.syncNow(true)
-      .then(() => {
-        if (isMounted && onReload) {
-          onReload();
-        }
-      })
-      .catch(() => {});
+    const el = listViewportRef.current;
+    if (!el) return;
 
-    return () => {
-      isMounted = false;
+    const updateHeight = () => {
+      const next = Math.floor(el.clientHeight);
+      if (next > 80) {
+        setListHeight((prev) => (prev !== next ? next : prev));
+      }
     };
+
+    updateHeight();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateHeight);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', updateHeight);
+    return () => window.removeEventListener('resize', updateHeight);
   }, []);
 
   const handleManualCheckApprovals = async () => {
@@ -375,11 +382,13 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   const rejectedCount = deduplicatedReadings.filter(isReadingRejected).length;
 
   const filteredReadings = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
     return deduplicatedReadings.filter((r) => {
       const matchSearch =
-        (r.consumerName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (r.accountNumber || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (r.meterSerial || '').toLowerCase().includes(searchTerm.toLowerCase());
+        !query ||
+        (r.consumerName || '').toLowerCase().includes(query) ||
+        (r.accountNumber || '').toLowerCase().includes(query) ||
+        (r.meterSerial || '').toLowerCase().includes(query);
 
       const isApproved = isReadingApproved(r);
       const isRejected = isReadingRejected(r);
@@ -397,7 +406,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
 
   const dynamicRowHeight = useDynamicRowHeight({
     defaultRowHeight: 185,
-    key: `${filterApproval}-${searchTerm.trim()}-${filteredReadings.length}`,
+    key: 'reading-history-v2',
   });
 
   const getReadingRowKey = useCallback(
@@ -416,130 +425,147 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   );
 
   return (
-    <div className="p-3.5 sm:p-5 max-w-4xl mx-auto w-full space-y-3.5 pb-20">
-      {/* Top Header & Screen Breadcrumb */}
-      <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => onNavigate('dashboard')}
-          className="flex items-center gap-1.5 text-xs font-semibold text-sky-400 hover:text-sky-300 transition active:scale-95 py-1.5 cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Dashboard</span>
-        </button>
-
-        <div className="flex items-center gap-2">
+    <div className="h-full min-h-0 flex flex-col max-w-4xl mx-auto w-full px-3.5 sm:px-5 pt-3.5">
+      {/* Pinned Top Controls */}
+      <div className="shrink-0 space-y-2.5 pb-3 border-b border-slate-800/80 bg-slate-950">
+        {/* Top Header & Screen Breadcrumb */}
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={handleManualCheckApprovals}
-            disabled={isCheckingApprovals}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-950/80 hover:bg-sky-900 border border-sky-800/80 text-sky-300 text-xs font-semibold transition disabled:opacity-50 active:scale-95 cursor-pointer shadow-sm whitespace-nowrap"
-            title="Check Central Admin for newly approved readings"
+            onClick={() => onNavigate('dashboard')}
+            className="flex items-center gap-1.5 text-xs font-semibold text-sky-400 hover:text-sky-300 transition active:scale-95 py-1.5 cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isCheckingApprovals ? 'animate-spin text-sky-400' : ''}`} />
-            <span>{isCheckingApprovals ? 'Syncing...' : 'Sync Approvals'}</span>
+            <ArrowLeft className="w-4 h-4" />
+            <span>Dashboard</span>
           </button>
 
-          <span className="text-xs font-mono text-slate-400 tabular-nums">
-            Total: <strong className="text-white">{deduplicatedReadings.length}</strong>
-          </span>
-        </div>
-      </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleManualCheckApprovals}
+              disabled={isCheckingApprovals}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-950/80 hover:bg-sky-900 border border-sky-800/80 text-sky-300 text-xs font-semibold transition disabled:opacity-50 active:scale-95 cursor-pointer shadow-sm whitespace-nowrap"
+              title="Check Central Admin for newly approved readings"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isCheckingApprovals ? 'animate-spin text-sky-400' : ''}`} />
+              <span>{isCheckingApprovals ? 'Syncing...' : 'Sync Approvals'}</span>
+            </button>
 
-      {/* Sync Feedback Toast (Swipeable to Dismiss) */}
-      <AnimatePresence>
-        {syncFeedback && (
-          <SwipeableAlertBanner
-            key="history-sync-feedback"
-            onDismiss={() => setSyncFeedback(null)}
-            showCloseButton
-            className="p-2.5 rounded-xl bg-emerald-950/80 border border-emerald-800 text-emerald-300 text-xs flex items-center justify-between gap-2 shadow-sm"
+            <span className="text-xs font-mono text-slate-400 tabular-nums">
+              Total: <strong className="text-white">{deduplicatedReadings.length}</strong>
+            </span>
+          </div>
+        </div>
+
+        {/* Sync Feedback Toast (Swipeable to Dismiss) */}
+        <AnimatePresence>
+          {syncFeedback && (
+            <SwipeableAlertBanner
+              key="history-sync-feedback"
+              onDismiss={() => setSyncFeedback(null)}
+              showCloseButton
+              className="p-2.5 rounded-xl bg-emerald-950/80 border border-emerald-800 text-emerald-300 text-xs flex items-center justify-between gap-2 shadow-sm"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span className="break-words">{syncFeedback}</span>
+              </div>
+            </SwipeableAlertBanner>
+          )}
+        </AnimatePresence>
+
+        {/* Title Section */}
+        <div>
+          <h2 className="text-lg sm:text-xl font-bold text-white tracking-[0.005em] leading-tight">
+            Readings History
+          </h2>
+          <p className="text-xs text-slate-300 mt-0.5">
+            One row per account · tap any account to view its full reading history
+          </p>
+        </div>
+
+        {/* Segmented Filter Control (Single-Line Tabs Without Clipping) */}
+        <div className="grid grid-cols-4 gap-1 p-1 bg-slate-900 border border-slate-800 rounded-xl select-none">
+          <button
+            type="button"
+            onClick={() => setFilterApproval('ALL')}
+            className={`py-2 px-1 rounded-lg text-xs font-semibold transition text-center whitespace-nowrap truncate cursor-pointer ${
+              filterApproval === 'ALL'
+                ? 'bg-sky-600 text-white shadow-sm'
+                : 'text-slate-300 hover:text-white'
+            }`}
           >
-            <div className="flex items-center gap-2 min-w-0">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span className="break-words">{syncFeedback}</span>
-            </div>
-          </SwipeableAlertBanner>
-        )}
-      </AnimatePresence>
+            All ({deduplicatedReadings.length})
+          </button>
 
-      {/* Title Section */}
-      <div>
-        <h2 className="text-xl font-bold text-white tracking-[0.005em]">
-          Readings History
-        </h2>
-        <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-          One row per account · tap any account to view its full reading history
-        </p>
-      </div>
+          <button
+            type="button"
+            onClick={() => setFilterApproval('pending')}
+            className={`py-2 px-1 rounded-lg text-xs font-semibold transition text-center whitespace-nowrap truncate cursor-pointer ${
+              filterApproval === 'pending'
+                ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
+                : 'text-slate-300 hover:text-amber-300'
+            }`}
+          >
+            Pending ({pendingCount})
+          </button>
 
-      {/* Segmented Filter Control (Single-Line Tabs Without Clipping) */}
-      <div className="grid grid-cols-4 gap-1 p-1 bg-slate-900 border border-slate-800 rounded-xl select-none">
-        <button
-          type="button"
-          onClick={() => setFilterApproval('ALL')}
-          className={`py-2 px-1 rounded-lg text-xs font-semibold transition text-center whitespace-nowrap truncate cursor-pointer ${
-            filterApproval === 'ALL'
-              ? 'bg-sky-600 text-white shadow-sm'
-              : 'text-slate-300 hover:text-white'
-          }`}
-        >
-          All ({deduplicatedReadings.length})
-        </button>
+          <button
+            type="button"
+            onClick={() => setFilterApproval('approved')}
+            className={`py-2 px-1 rounded-lg text-xs font-semibold transition text-center whitespace-nowrap truncate cursor-pointer ${
+              filterApproval === 'approved'
+                ? 'bg-emerald-600 text-white font-bold shadow-sm'
+                : 'text-slate-300 hover:text-emerald-300'
+            }`}
+          >
+            Approved ({approvedCount})
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setFilterApproval('pending')}
-          className={`py-2 px-1 rounded-lg text-xs font-semibold transition text-center whitespace-nowrap truncate cursor-pointer ${
-            filterApproval === 'pending'
-              ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-              : 'text-slate-300 hover:text-amber-300'
-          }`}
-        >
-          Pending ({pendingCount})
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setFilterApproval('approved')}
-          className={`py-2 px-1 rounded-lg text-xs font-semibold transition text-center whitespace-nowrap truncate cursor-pointer ${
-            filterApproval === 'approved'
-              ? 'bg-emerald-600 text-white font-bold shadow-sm'
-              : 'text-slate-300 hover:text-emerald-300'
-          }`}
-        >
-          Approved ({approvedCount})
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setFilterApproval('rejected')}
-          className={`py-2 px-1 rounded-lg text-xs font-semibold transition text-center whitespace-nowrap truncate cursor-pointer ${
-            filterApproval === 'rejected'
-              ? 'bg-rose-600 text-white font-bold shadow-sm'
-              : 'text-slate-300 hover:text-rose-300'
-          }`}
-        >
-          Flagged ({rejectedCount})
-        </button>
-      </div>
-
-      {/* Search Input */}
-      <div className="relative">
-        <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-          <Search className="w-4 h-4" />
+          <button
+            type="button"
+            onClick={() => setFilterApproval('rejected')}
+            className={`py-2 px-1 rounded-lg text-xs font-semibold transition text-center whitespace-nowrap truncate cursor-pointer ${
+              filterApproval === 'rejected'
+                ? 'bg-rose-600 text-white font-bold shadow-sm'
+                : 'text-slate-300 hover:text-rose-300'
+            }`}
+          >
+            Flagged ({rejectedCount})
+          </button>
         </div>
-        <input
-          type="text"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Search Account No, Name, or Meter Tag..."
-          className="w-full h-11 bg-slate-900 border border-slate-700/80 rounded-xl pl-10 pr-4 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 transition shadow-inner font-sans"
-        />
+
+        {/* Search Input */}
+        <div className="relative">
+          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+            <Search className="w-4 h-4" />
+          </div>
+          <input
+            type="search"
+            inputMode="search"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck="false"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search Account No, Name, or Meter Tag..."
+            className="w-full h-11 bg-slate-900 border border-slate-700/80 rounded-xl pl-10 pr-10 text-[16px] sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 transition shadow-inner font-sans"
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm('')}
+              className="absolute inset-y-0 right-0 w-10 flex items-center justify-center text-slate-400 hover:text-white transition cursor-pointer"
+              aria-label="Clear search query"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Virtualized Readings Cards List (react-window v2 + memoized ReadingHistoryRow) */}
-      <div>
+      {/* Virtualized Readings Scroll Viewport */}
+      <div ref={listViewportRef} className="flex-1 min-h-0 pt-3">
         {filteredReadings.length === 0 ? (
           <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-8 text-center text-slate-400 space-y-2">
             <History className="w-8 h-8 mx-auto text-slate-500" />
@@ -555,9 +581,10 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
             rowHeight={dynamicRowHeight}
             rowProps={historyRowProps}
             rowKey={getReadingRowKey}
-            overscanCount={4}
-            defaultHeight={520}
-            scrollElement={scrollContainer !== undefined ? scrollContainer : 'window'}
+            overscanCount={5}
+            defaultHeight={460}
+            style={{ height: listHeight, width: '100%' }}
+            className="twd-scroll-area overscroll-contain pb-4"
           />
         )}
       </div>

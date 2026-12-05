@@ -48,6 +48,7 @@ import { LoggerService } from '../services/loggerService';
 interface ScanMeterScreenProps {
   consumer?: Consumer | null;
   consumers?: Consumer[];
+  allRouteConsumers?: Consumer[];
   currentUser?: StaffUser | null;
   onNavigate: (screen: ActiveScreen) => void;
   onOCRComplete?: (data: { readingValue: number; photoUrl: string; confidence: number }) => void;
@@ -69,6 +70,7 @@ const getConsumerIdentifierKeys = (c: Consumer): string[] =>
 export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
   consumer: initialConsumer,
   consumers: consumersProp,
+  allRouteConsumers: allRouteConsumersProp,
   currentUser,
   onNavigate,
   onOCRComplete,
@@ -78,6 +80,7 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
 }) => {
   const [selectedConsumer, setSelectedConsumer] = useState<Consumer | null>(initialConsumer || null);
   const [allConsumers, setAllConsumers] = useState<Consumer[]>(consumersProp || []);
+  const [fullRouteConsumers, setFullRouteConsumers] = useState<Consumer[]>(allRouteConsumersProp || consumersProp || []);
   const scannedKeysRef = useRef<Set<string>>(new Set());
   const [scannedVersion, setScannedVersion] = useState(0);
   
@@ -157,18 +160,31 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
 
   const refreshConsumers = useCallback(async () => {
     const routes = currentUser?.assignedRoutes || (currentUser?.zone ? [currentUser.zone] : undefined);
-    const list = await DatabaseHelper.getConsumersForReader(routes);
-    setAllConsumers(list);
+    const [activeList, fullList] = await Promise.all([
+      DatabaseHelper.getConsumersForReader(routes),
+      DatabaseHelper.getAllConsumersForRoute(routes),
+    ]);
+    setAllConsumers(activeList);
+    setFullRouteConsumers(fullList);
   }, [currentUser]);
 
-  // Keep consumers synchronized with parent prop and active reader routes
+  // Keep consumers synchronized with parent props and active reader routes
   useEffect(() => {
     if (consumersProp && consumersProp.length > 0) {
       setAllConsumers(consumersProp);
+      if (allRouteConsumersProp && allRouteConsumersProp.length > 0) {
+        setFullRouteConsumers(allRouteConsumersProp);
+      }
     } else {
       refreshConsumers();
     }
-  }, [consumersProp, refreshConsumers]);
+  }, [consumersProp, allRouteConsumersProp, refreshConsumers]);
+
+  useEffect(() => {
+    if (allRouteConsumersProp && allRouteConsumersProp.length > 0) {
+      setFullRouteConsumers(allRouteConsumersProp);
+    }
+  }, [allRouteConsumersProp]);
 
   // Keep scannedKeysRef in sync with consumers whose reading is already logged (unless explicitly rejected for re-inspection)
   const isConsumerAlreadyScanned = useCallback(
@@ -727,7 +743,7 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
     playMatchFeedback,
   ]);
 
-  // Direct manual tag query matcher (matches exact tag/serial/account against unread scannable consumers)
+  // Direct manual tag query matcher (matches exact tag/serial/account against unread scannable + blocked route consumers)
   const handleDirectTagInput = async (value: string) => {
     setManualTagQuery(value);
     const clean = value.trim();
@@ -743,16 +759,23 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
         handleTagIdentified(exactUnread, exactUnread.meterNumber || clean);
         return;
       }
-      const exactAny = allConsumers.find(
+      const routeLookupPool = fullRouteConsumers.length > 0 ? fullRouteConsumers : allConsumers;
+      const exactAny = routeLookupPool.find(
         (c) =>
           normalizeIdentifier(c.meterNumber) === norm ||
           normalizeIdentifier(c.meterSerial) === norm ||
           normalizeIdentifier(c.accountNumber) === norm
       );
-      if (exactAny && isConsumerAlreadyScanned(exactAny)) {
-        setTagStatusMessage(
-          `Already scanned this cycle: ${exactAny.name} (${exactAny.meterNumber || exactAny.accountNumber}). Select an unread meter.`
-        );
+      if (exactAny) {
+        if (!isValidatedForFieldReading(exactAny)) {
+          handleTagIdentified(exactAny, exactAny.meterNumber || exactAny.meterSerial || clean);
+          return;
+        }
+        if (isConsumerAlreadyScanned(exactAny)) {
+          setTagStatusMessage(
+            `Already scanned this cycle: ${exactAny.name} (${exactAny.meterNumber || exactAny.accountNumber}). Select an unread meter.`
+          );
+        }
       }
     }
   };
@@ -1152,6 +1175,15 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
       );
 
       const syncRes = await SyncService.submitSingleReading(readingRecord).catch(() => null);
+      if (syncRes?.reading && (syncRes.reading.approvalStatus === 'approved' || syncRes.reading.status === 'APPROVED')) {
+        readingRecord.approvalStatus = 'approved';
+        readingRecord.status = 'APPROVED';
+        readingRecord.approvedAt = syncRes.reading.approvedAt;
+        readingRecord.approvedBy = syncRes.reading.approvedBy;
+      } else if (syncRes?.centralForwarded === true) {
+        readingRecord.status = 'SYNCED';
+      }
+
       if (!syncRes?.centralForwarded) {
         const isFlagged = Boolean(readingRecord.isAnomaly || readingRecord.meterCondition !== 'NORMAL' || readingRecord.consumption >= 20);
         WebSocketService.send('READING_SUBMITTED_FOR_APPROVAL', {
@@ -1174,7 +1206,7 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
 
       if (onReloadData) onReloadData();
 
-      setLastSubmittedReading(readingRecord);
+      setLastSubmittedReading({ ...readingRecord });
       setScanStep('SUBMITTED');
     } catch (err: any) {
       console.warn('Reading save offline note:', err);
@@ -1574,7 +1606,7 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
 
           {/* 🚫 DEACTIVATION BLOCK OVERLAY */}
           {deactivationBlock && (
-            <div className="absolute inset-2 z-40 bg-slate-950/95 border-2 border-rose-500 rounded-xl p-3 shadow-2xl backdrop-blur-md text-white flex flex-col justify-between animate-in zoom-in-95">
+            <div className="absolute inset-2 z-40 bg-slate-950/95 border-2 border-rose-500 rounded-xl p-3 shadow-2xl backdrop-blur-md text-white flex flex-col justify-between">
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
                   <div className="w-8 h-8 rounded-lg bg-rose-900/80 border border-rose-400 flex items-center justify-center text-rose-300 shrink-0">
@@ -1627,7 +1659,7 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
 
           {/* ⚠️ PENDING APPROVAL BLOCK OVERLAY */}
           {pendingApprovalBlock && (
-            <div className="absolute inset-2 z-40 bg-slate-950/95 border-2 border-amber-500 rounded-xl p-3.5 shadow-2xl backdrop-blur-md text-white flex flex-col justify-between animate-in zoom-in-95">
+            <div className="absolute inset-2 z-40 bg-slate-950/95 border-2 border-amber-500 rounded-xl p-3.5 shadow-2xl backdrop-blur-md text-white flex flex-col justify-between">
               <div className="space-y-2.5">
                 <div className="flex items-center gap-2">
                   <div className="w-8 h-8 rounded-lg bg-amber-900/80 border border-amber-400 flex items-center justify-center text-amber-300 shrink-0">
@@ -1695,7 +1727,7 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
 
         {/* STEP 2: CONSUMER INFORMATION CONFIRMATION CARD (Before proceeding to water meter dial scan) */}
         {scanStep === 'CONFIRM_CONSUMER' && selectedConsumer && !deactivationBlock && !pendingApprovalBlock && (
-          <div className="w-full bg-slate-900 border-2 border-emerald-500/80 rounded-2xl p-4 shadow-xl space-y-3 animate-in zoom-in-95">
+          <div className="w-full bg-slate-900 border-2 border-emerald-500/80 rounded-2xl p-4 shadow-xl space-y-3">
             <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/60 flex items-center justify-center text-emerald-300 shrink-0">
@@ -1917,7 +1949,7 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
 
         {/* 📊 OCR READING IDENTIFIED BOTTOM SHEET */}
         {ocrResult && scanStep !== 'SUBMITTED' && (
-          <div className="p-3 bg-slate-900 border border-slate-800 rounded-2xl shadow-xl space-y-2 z-30 max-w-lg mx-auto w-full animate-in slide-in-from-bottom-2">
+          <div className="p-3 bg-slate-900 border border-slate-800 rounded-2xl shadow-xl space-y-2 z-30 max-w-lg mx-auto w-full">
             <div className="flex items-center justify-between pb-1 border-b border-slate-800">
               <div className="flex items-center gap-1.5">
                 {ocrResult.success ? (

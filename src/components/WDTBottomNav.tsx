@@ -4,7 +4,7 @@ import {
   Home,
   Users,
   History,
-  Sliders,
+  Bell,
   CloudUpload
 } from 'lucide-react';
 import { ActiveScreen } from '../types';
@@ -71,13 +71,13 @@ export const WDTBottomNav: React.FC<WDTBottomNavProps> = ({
     },
     {
       id: 'debug',
-      label: 'Diagnostics',
-      icon: <Sliders className="w-5 h-5" />,
+      label: 'Updates',
+      icon: <Bell className="w-5 h-5" />,
     },
   ];
 
   return (
-    <nav className="w-full bg-slate-900/95 backdrop-blur-md border-t border-slate-800 grid grid-cols-5 px-1 sm:px-2 shrink-0 select-none z-40 shadow-lg sticky bottom-0 left-0 right-0 overscroll-none [overscroll-behavior:none] touch-none pb-[env(safe-area-inset-bottom)]">
+    <nav className="w-full bg-slate-900 border-t border-slate-800 grid grid-cols-5 px-1 sm:px-2 shrink-0 select-none relative z-40 shadow-lg overscroll-none [overscroll-behavior:none] touch-none pb-[env(safe-area-inset-bottom)]">
       {NAV_ITEMS.map((item) => {
         const isActive = currentTab === item.id;
 

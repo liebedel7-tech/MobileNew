@@ -345,18 +345,27 @@ export function isConsumerAccountIssued(c: any): boolean {
 
 export function isConsumerDisconnected(c: any): boolean {
   if (!c) return false;
+  if (c.isBlocked === true || c.blocked === true || c.isDeactivated === true) return true;
   const status = String(c.status || '').trim().toLowerCase();
   const meterStatus = String(c.meterStatus || c.waterMeterStatus || '').trim().toLowerCase();
   return (
     status === 'disconnected' ||
     status === 'disconnection notice' ||
     status === 'disconnection_notice' ||
+    status === 'for disconnection' ||
+    status === 'for_disconnection' ||
     status === 'inactive' ||
     status === 'deactivated' ||
     status === 'blocked' ||
+    status === 'suspended' ||
+    status === 'locked' ||
+    status === 'archived' ||
+    status === 'for inspection' ||
+    status === 'for_inspection' ||
     meterStatus === 'disconnected' ||
     meterStatus === 'inactive' ||
-    meterStatus === 'deactivated'
+    meterStatus === 'deactivated' ||
+    meterStatus === 'blocked'
   );
 }
 
@@ -375,20 +384,28 @@ export function isConsumerUnverified(c: any): boolean {
 
 export function isValidatedForFieldReading(c: any): boolean {
   if (!c) return false;
-  
+
   // 1. Must satisfy Admin ID Issuance & Verification Gate
   if (isConsumerUnverified(c)) {
     return false;
   }
 
-  // 2. Check Consumer Account Status: disconnected or inactive accounts are NOT available for field reading
+  // 2. Check Consumer Account Status: blocked, disconnected, archived, or inactive accounts are NOT available for field reading
   if (isConsumerDisconnected(c)) {
     return false;
   }
 
-  // 3. Physical meter operational status: if marked damaged or under maintenance, reader cannot read
+  // 3. Physical meter operational status: if marked damaged, maintenance, faulty, unassigned, or blocked, reader cannot read
   const meterStatus = (c.meterStatus || c.waterMeterStatus || '').toString().trim().toLowerCase();
-  if (meterStatus === 'damaged' || meterStatus === 'maintenance' || meterStatus === 'under_maintenance' || meterStatus === 'faulty') {
+  if (
+    meterStatus === 'damaged' ||
+    meterStatus === 'maintenance' ||
+    meterStatus === 'under_maintenance' ||
+    meterStatus === 'under maintenance' ||
+    meterStatus === 'faulty' ||
+    meterStatus === 'unassigned' ||
+    meterStatus === 'blocked'
+  ) {
     return false;
   }
 
@@ -400,7 +417,7 @@ export function isValidatedForFieldReading(c: any): boolean {
  */
 export function getConsumerDeactivationReason(c: any): string | null {
   if (!c) return 'Consumer record not found';
-  
+
   if (!isConsumerAccountIssued(c)) {
     return 'Awaiting Admin ID Issuance: Account Number and Tag Number not yet issued.';
   }
@@ -418,28 +435,42 @@ export function getConsumerDeactivationReason(c: any): string | null {
   if (meterStatus === 'unassigned') {
     return 'Water Meter is UNASSIGNED in Water Meters hardware inventory.';
   }
+  if (meterStatus === 'blocked') {
+    return 'Water Meter BLOCKED by Central Admin.';
+  }
 
   const status = (c.status || '').toString().trim().toLowerCase();
-  if (status === 'inactive' || status === 'deactivated') {
+  if (c.isBlocked === true || c.blocked === true || status === 'blocked' || status === 'locked') {
+    return 'Consumer Account BLOCKED by Central Admin.';
+  }
+  if (status === 'suspended') {
+    return 'Consumer Account SUSPENDED by Central Admin.';
+  }
+  if (status === 'inactive' || status === 'deactivated' || c.isDeactivated === true) {
     return 'Consumer Account marked INACTIVE / DEACTIVATED by Central Admin.';
   }
   if (status === 'disconnected') {
     return 'Water Service DISCONNECTED by Central Admin (Delinquency / Request).';
   }
-  if (status === 'disconnection notice' || status === 'disconnection_notice') {
+  if (
+    status === 'disconnection notice' ||
+    status === 'disconnection_notice' ||
+    status === 'for disconnection' ||
+    status === 'for_disconnection'
+  ) {
     return 'DISCONNECTION NOTICE issued by Central Admin. Pending settlement.';
-  }
-  if (status === 'blocked') {
-    return 'Consumer Account BLOCKED by Central Admin.';
   }
   if (status === 'archived') {
     return 'Consumer Account ARCHIVED by Central Admin.';
   }
-  if (status === 'for inspection') {
+  if (status === 'for inspection' || status === 'for_inspection') {
     return 'Account marked FOR INSPECTION by Central Admin.';
   }
   if (status === 'pending_approval' || status === 'pending' || status === 'pending_installation') {
     return 'Pending administrative approval / installation verification.';
+  }
+  if (c.verified === false || c.isVerified === false) {
+    return 'Consumer account pending verification by Central Admin.';
   }
 
   return null;

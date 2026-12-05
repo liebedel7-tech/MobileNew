@@ -36,7 +36,7 @@ export const MobileFrameWrapper: React.FC<MobileFrameWrapperProps> = ({
   // ALWAYS render edge-to-edge full screen with consistent safe-area insets and zero fake bezel.
   if (useNativeFullScreen) {
     return (
-      <div className="h-[100dvh] w-full bg-slate-950 text-slate-200 flex flex-col overflow-hidden relative overscroll-none [overscroll-behavior:none] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
+      <div className="fixed inset-0 h-full w-full bg-slate-950 text-slate-200 flex flex-col overflow-hidden overscroll-none [overscroll-behavior:none] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
         <div className="flex-1 min-h-0 w-full flex flex-col bg-slate-950 relative overflow-hidden overscroll-none [overscroll-behavior:none]">
           {children}
         </div>
@@ -47,7 +47,7 @@ export const MobileFrameWrapper: React.FC<MobileFrameWrapperProps> = ({
   // Desktop expanded view
   if (!isMobileChassis) {
     return (
-      <div className="h-[100dvh] w-full bg-slate-950 text-slate-200 flex flex-col items-center justify-start overflow-hidden overscroll-none [overscroll-behavior:none]">
+      <div className="fixed inset-0 h-full w-full bg-slate-950 text-slate-200 flex flex-col items-center justify-start overflow-hidden overscroll-none [overscroll-behavior:none]">
         <div className="w-full max-w-5xl h-full flex flex-col bg-slate-950 shadow-2xl overflow-hidden relative overscroll-none [overscroll-behavior:none]">
           {children}
         </div>
@@ -57,7 +57,7 @@ export const MobileFrameWrapper: React.FC<MobileFrameWrapperProps> = ({
 
   // Desktop-only mobile simulator bezel (strictly hidden on actual phones/tablets/installed PWAs)
   return (
-    <div className="h-[100dvh] w-full bg-slate-950 py-4 px-4 flex items-center justify-center overflow-hidden overscroll-none [overscroll-behavior:none]">
+    <div className="fixed inset-0 h-full w-full bg-slate-950 py-4 px-4 flex items-center justify-center overflow-hidden overscroll-none [overscroll-behavior:none]">
       <div className="w-[412px] max-w-full h-[min(840px,92dvh)] bg-slate-900 border-[10px] border-slate-800 rounded-[44px] shadow-[0_25px_70px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col relative ring-1 ring-slate-700/80 overscroll-none [overscroll-behavior:none]">
         {/* Desktop Simulator Status Bar & Dynamic Island */}
         <div className="flex h-8 bg-slate-950 w-full items-center justify-between px-6 shrink-0 select-none border-b border-slate-900/50 touch-none">

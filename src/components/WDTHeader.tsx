@@ -59,7 +59,7 @@ export const WDTHeader: React.FC<WDTHeaderProps> = ({
     : `Online (${syncState.lastSyncMessage || 'Connected'})`;
 
   return (
-    <header className="w-full min-h-[3.5rem] pt-[env(safe-area-inset-top)] flex items-center justify-between gap-2 px-2.5 sm:px-4 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 text-slate-100 select-none sticky top-0 left-0 right-0 z-40 shadow-sm shrink-0 overscroll-none [overscroll-behavior:none] touch-none">
+    <header className="w-full h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] flex items-center justify-between gap-2 px-2.5 sm:px-4 bg-slate-900 border-b border-slate-800 text-slate-100 select-none relative z-40 shadow-sm shrink-0 overscroll-none [overscroll-behavior:none] touch-none">
       {/* Brand Identity & Reader Scope */}
       <button
         type="button"

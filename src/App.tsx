@@ -89,6 +89,7 @@ export function App() {
   });
 
   const [consumers, setConsumers] = useState<Consumer[]>([]);
+  const [allRouteConsumers, setAllRouteConsumers] = useState<Consumer[]>([]);
   const [readings, setReadings] = useState<MeterReading[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [syncState, setSyncState] = useState<SyncState>(SyncService.getSyncState());
@@ -116,7 +117,6 @@ export function App() {
   const [loadingProcess, setLoadingProcess] = useState<LoadingProcessInfo | null>(null);
   const [isBootSplash, setIsBootSplash] = useState<boolean>(true);
   const [loginInitialMode, setLoginInitialMode] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
-  const [mainScrollElement, setMainScrollElement] = useState<HTMLElement | null>(null);
 
   // Clear any stale legacy hash from previous sessions only if not logged in
   useEffect(() => {
@@ -196,6 +196,7 @@ export function App() {
     pendingCount: 0,
   });
   const consumersFpRef = useRef<string>('');
+  const allRouteConsumersFpRef = useRef<string>('');
   const readingsFpRef = useRef<string>('');
   const auditLogsFpRef = useRef<string>('');
 
@@ -212,6 +213,22 @@ export function App() {
     if (fp !== consumersFpRef.current) {
       consumersFpRef.current = fp;
       setConsumers(nextConsumers);
+    }
+  }, []);
+
+  const commitAllRouteConsumers = useCallback((nextConsumers: Consumer[]) => {
+    const fp =
+      nextConsumers.length === 0
+        ? 'empty'
+        : nextConsumers
+            .map(
+              (c) =>
+                `${c.id}|${c.accountNumber}|${c.status}|${c.statusReason || ''}|${c.meterStatus || ''}|${c.meterStatusRemarks || ''}|${(c as any).isBlocked ? 1 : 0}|${(c as any).verified === false ? 0 : 1}|${c.previousReading}|${c.isReadThisMonth ? 1 : 0}|${c.currentMonthReading?.currentReading ?? ''}`
+            )
+            .join(';');
+    if (fp !== allRouteConsumersFpRef.current) {
+      allRouteConsumersFpRef.current = fp;
+      setAllRouteConsumers(nextConsumers);
     }
   }, []);
 
@@ -309,6 +326,34 @@ export function App() {
     });
   }, []);
 
+  // Reload data helper (reads latest user from currentUserRef so mount listeners never use stale routes)
+  const reloadData = useCallback(async () => {
+    const activeUser = currentUserRef.current;
+    if (!activeUser) {
+      commitConsumers([]);
+      commitAllRouteConsumers([]);
+      const [r, l] = await Promise.all([
+        DatabaseHelper.getAllReadings(),
+        DatabaseHelper.getAllAuditLogs(),
+      ]);
+      commitReadings(r);
+      commitAuditLogs(l);
+      return;
+    }
+
+    const readerRoutes = activeUser.assignedRoutes || (activeUser.zone ? [activeUser.zone] : undefined);
+    const [activeList, allList, r, l] = await Promise.all([
+      DatabaseHelper.getConsumersForReader(readerRoutes),
+      DatabaseHelper.getAllConsumersForRoute(readerRoutes),
+      DatabaseHelper.getAllReadings(),
+      DatabaseHelper.getAllAuditLogs(),
+    ]);
+    commitConsumers(activeList);
+    commitAllRouteConsumers(allList);
+    commitReadings(r);
+    commitAuditLogs(l);
+  }, [commitConsumers, commitAllRouteConsumers, commitReadings, commitAuditLogs]);
+
   // Initialize DB, WebSocket and background services
   useEffect(() => {
     const initApp = async () => {
@@ -317,13 +362,15 @@ export function App() {
       
       const user = currentUserRef.current;
       const routes = user?.assignedRoutes || (user?.zone ? [user.zone] : undefined);
-      const [initialConsumers, allReadings, allLogs] = await Promise.all([
+      const [initialConsumers, initialAllRouteConsumers, allReadings, allLogs] = await Promise.all([
         user ? DatabaseHelper.getConsumersForReader(routes) : Promise.resolve([]),
+        user ? DatabaseHelper.getAllConsumersForRoute(routes) : Promise.resolve([]),
         DatabaseHelper.getAllReadings(),
         DatabaseHelper.getAllAuditLogs(),
       ]);
 
       commitConsumers(initialConsumers);
+      commitAllRouteConsumers(initialAllRouteConsumers);
       commitReadings(allReadings);
       commitAuditLogs(allLogs);
 
@@ -362,8 +409,10 @@ export function App() {
       if (user) {
         const routes = user.assignedRoutes || (user.zone ? [user.zone] : undefined);
         DatabaseHelper.getConsumersForReader(routes).then(commitConsumers);
+        DatabaseHelper.getAllConsumersForRoute(routes).then(commitAllRouteConsumers);
       } else {
         commitConsumers([]);
+        commitAllRouteConsumers([]);
       }
       DatabaseHelper.getAllReadings().then(commitReadings);
       DatabaseHelper.getAllAuditLogs().then(commitAuditLogs);
@@ -377,21 +426,25 @@ export function App() {
     // Subscribe to WebSocket broadcast events
     const unsubscribeWSEvents = WebSocketService.subscribe((event) => {
       if (event.type === 'BATCH_SYNC_PROCESSED') {
-        DatabaseHelper.getAllReadings().then(commitReadings).catch(() => {});
-        DatabaseHelper.getAllAuditLogs().then(commitAuditLogs).catch(() => {});
+        reloadData().catch(() => {});
       } else if (event.type === 'METER_STATUS_UPDATED') {
         const payload = event.payload;
         const newStatus = (payload.newStatus || '').toLowerCase();
-        const isDeactivated = newStatus === 'inactive' || newStatus === 'damaged' || newStatus === 'maintenance' || newStatus === 'unassigned';
+        const isDeactivated =
+          newStatus === 'inactive' ||
+          newStatus === 'deactivated' ||
+          newStatus === 'damaged' ||
+          newStatus === 'faulty' ||
+          newStatus === 'maintenance' ||
+          newStatus === 'under_maintenance' ||
+          newStatus === 'under maintenance' ||
+          newStatus === 'unassigned' ||
+          newStatus === 'blocked' ||
+          newStatus === 'disconnected';
 
-        // 1. Immediately update local IndexedDB record
+        // 1. Immediately update local IndexedDB record & reload active + full route lists
         DatabaseHelper.updateMeterStatus(payload.meterNumber, payload.newStatus, payload.remarks)
-          .then(() => {
-            const user = currentUserRef.current;
-            const routes = user?.assignedRoutes || (user?.zone ? [user.zone] : undefined);
-            return DatabaseHelper.getConsumersForReader(routes);
-          })
-          .then(setConsumers)
+          .then(() => reloadData())
           .catch((err) => console.warn('Meter status sync error:', err));
 
         // 2. Synchronize selectedConsumer if currently open in terminal or camera
@@ -432,14 +485,9 @@ export function App() {
         const newStatus = (payload.newStatus || '').toLowerCase();
         const isDeactivated = newStatus !== 'active' && newStatus !== 'reconnected';
 
-        // 1. Update local IndexedDB
+        // 1. Update local IndexedDB & reload active + full route lists
         DatabaseHelper.updateConsumerStatus(payload.consumerId || payload.accountNumber, payload.newStatus, undefined, payload.statusReason)
-          .then(() => {
-            const user = currentUserRef.current;
-            const routes = user?.assignedRoutes || (user?.zone ? [user.zone] : undefined);
-            return DatabaseHelper.getConsumersForReader(routes);
-          })
-          .then(setConsumers)
+          .then(() => reloadData())
           .catch((err) => console.warn('Consumer status sync error:', err));
 
         // 2. Update selectedConsumer if currently open
@@ -461,25 +509,22 @@ export function App() {
             {
               type: isDeactivated ? 'status_deactivated' : 'status_activated',
               title: isDeactivated
-                ? `Account Deactivated: #${payload.accountNumber}`
+                ? `Account Blocked / Deactivated: #${payload.accountNumber}`
                 : `Account Activated: #${payload.accountNumber}`,
               message: isDeactivated
-                ? `Admin marked account as ${payload.newStatus}. Unavailable for readings.`
+                ? `Admin marked account as ${payload.newStatus}. Moved to Updates & excluded from active list.`
                 : `Admin restored account to Active.`,
             },
             `consumer:${payload.accountNumber || payload.consumerId}:${newStatus}`
           );
         }
       } else if (event.type === 'CONSUMER_ACTIVATED_FOR_READER' || event.type === 'CONSUMER_UPDATED' || event.type === 'CONSUMER_REGISTRY_UPDATED') {
-        const user = currentUserRef.current;
-        const routes = user?.assignedRoutes || (user?.zone ? [user.zone] : undefined);
         if (event.payload?.consumer) {
           DatabaseHelper.saveConsumers([event.payload.consumer])
-            .then(() => DatabaseHelper.getConsumersForReader(routes))
-            .then(setConsumers)
+            .then(() => reloadData())
             .catch((err) => console.warn('Consumer save sync error:', err));
         } else {
-          DatabaseHelper.getConsumersForReader(routes).then(setConsumers).catch(() => {});
+          reloadData().catch(() => {});
         }
 
         if (event.type === 'CONSUMER_ACTIVATED_FOR_READER' && event.payload?.consumer && isEventInReaderScope(event.payload.consumer)) {
@@ -535,14 +580,14 @@ export function App() {
             },
             `reader_terminated:${termId || p.name || 'staff'}`
           );
-          reloadData();
+          reloadData().catch(() => {});
         }
       } else if (event.type === 'READING_APPROVED_BILL_ISSUED' || event.type === 'READING_APPROVED') {
         const p = event.payload || {};
         const readingKey = p.accountNumber || p.readingId || (p.reading && (p.reading.accountNumber || p.reading.id));
         const accNum = p.accountNumber || (p.reading && p.reading.accountNumber);
         
-        // 1. Immediately update IndexedDB reading status to approved & advance consumer baseline
+        // 1. Immediately update IndexedDB reading status to approved & advance consumer baseline BEFORE reloading UI state
         if (readingKey) {
           DatabaseHelper.updateReadingApprovalStatus(readingKey, 'approved', {
             accountNumber: accNum,
@@ -551,26 +596,31 @@ export function App() {
             currentReading: p.currentReading,
             previousReading: p.previousReading,
             consumption: p.consumption,
-          }).then(({ consumer: updatedC }) => {
-            if (updatedC) {
-              setSelectedConsumer((prev) => {
-                if (!prev) return null;
-                if (prev.id === updatedC.id || prev.accountNumber === updatedC.accountNumber) {
-                  return {
-                    ...prev,
-                    previousReading: updatedC.previousReading,
-                    previousConsumption: updatedC.previousConsumption,
-                    isReadThisMonth: true,
-                    currentMonthReading: updatedC.currentMonthReading,
-                  };
-                }
-                return prev;
-              });
-            }
-          }).catch(() => {});
+          })
+            .then(async ({ consumer: updatedC }) => {
+              if (updatedC) {
+                setSelectedConsumer((prev) => {
+                  if (!prev) return null;
+                  if (prev.id === updatedC.id || prev.accountNumber === updatedC.accountNumber) {
+                    return {
+                      ...prev,
+                      previousReading: updatedC.previousReading,
+                      previousConsumption: updatedC.previousConsumption,
+                      isReadThisMonth: true,
+                      currentMonthReading: updatedC.currentMonthReading,
+                    };
+                  }
+                  return prev;
+                });
+              }
+              await reloadData();
+            })
+            .catch(() => {
+              reloadData().catch(() => {});
+            });
+        } else {
+          reloadData().catch(() => {});
         }
-
-        reloadData();
 
         try {
           window.dispatchEvent(new CustomEvent('twd:reading_approved', { detail: p }));
@@ -592,11 +642,31 @@ export function App() {
 
         if (readingKey) {
           DatabaseHelper.updateReadingApprovalStatus(readingKey, 'rejected', {
+            accountNumber: p.accountNumber,
             rejectionReason: p.reason,
-          }).catch(() => {});
+          })
+            .then(async ({ consumer: updatedC }) => {
+              if (updatedC) {
+                setSelectedConsumer((prev) => {
+                  if (!prev) return null;
+                  if (prev.id === updatedC.id || prev.accountNumber === updatedC.accountNumber) {
+                    return {
+                      ...prev,
+                      isReadThisMonth: false,
+                      currentMonthReading: updatedC.currentMonthReading,
+                    };
+                  }
+                  return prev;
+                });
+              }
+              await reloadData();
+            })
+            .catch(() => {
+              reloadData().catch(() => {});
+            });
+        } else {
+          reloadData().catch(() => {});
         }
-
-        reloadData();
 
         try {
           window.dispatchEvent(new CustomEvent('twd:reading_rejected', { detail: p }));
@@ -621,20 +691,7 @@ export function App() {
       unsubscribeWSEvents();
       SyncService.stopAutoSync();
     };
-  }, []);
-
-  // Reload data helper
-  const reloadData = useCallback(async () => {
-    const readerRoutes = currentUser?.assignedRoutes || (currentUser?.zone ? [currentUser.zone] : undefined);
-    const [c, r, l] = await Promise.all([
-      DatabaseHelper.getConsumersForReader(readerRoutes),
-      DatabaseHelper.getAllReadings(),
-      DatabaseHelper.getAllAuditLogs(),
-    ]);
-    commitConsumers(c);
-    commitReadings(r);
-    commitAuditLogs(l);
-  }, [currentUser, commitConsumers, commitReadings, commitAuditLogs]);
+  }, [commitConsumers, commitAllRouteConsumers, commitReadings, commitAuditLogs, isEventInReaderScope, pushAdminAlert, reloadData]);
 
   // Unified Navigation with Process Loading Screen and WebSocket Dispatcher
   const navigateTo = (
@@ -731,19 +788,26 @@ export function App() {
       durationMs: 380,
     });
 
-    const [assignedConsumers, allReadings, allLogs] = await Promise.all([
+    const [assignedConsumers, allAssignedConsumers, allReadings, allLogs] = await Promise.all([
       DatabaseHelper.getConsumersForReader(routes),
+      DatabaseHelper.getAllConsumersForRoute(routes),
       DatabaseHelper.getAllReadings(),
       DatabaseHelper.getAllAuditLogs(),
     ]);
-    setConsumers(assignedConsumers);
-    setReadings(allReadings);
-    setAuditLogs(allLogs);
+    commitConsumers(assignedConsumers);
+    commitAllRouteConsumers(allAssignedConsumers);
+    commitReadings(allReadings);
+    commitAuditLogs(allLogs);
 
     // Trigger instant targeted sync for assigned coverage areas
     SyncService.syncNow()
-      .then(() => {
-        DatabaseHelper.getConsumersForReader(routes).then(setConsumers);
+      .then(async () => {
+        const [freshActive, freshAll] = await Promise.all([
+          DatabaseHelper.getConsumersForReader(routes),
+          DatabaseHelper.getAllConsumersForRoute(routes),
+        ]);
+        commitConsumers(freshActive);
+        commitAllRouteConsumers(freshAll);
       })
       .catch(() => {});
   };
@@ -777,7 +841,8 @@ export function App() {
     SyncService.setActiveReader(null);
     setLiveAdminAlert(null);
     setCurrentUser(null);
-    setConsumers([]);
+    commitConsumers([]);
+    commitAllRouteConsumers([]);
 
     setLoadingProcess({
       type: 'logout',
@@ -1134,16 +1199,25 @@ export function App() {
         </AnimatePresence>
       </div>
 
-      {/* Main Dynamic View with Flutter Material 3 Screen Transitions */}
-      <main
-        ref={setMainScrollElement}
-        className={`flex-1 min-h-0 flex flex-col bg-slate-950 ${
-          activeScreen === 'scan_meter'
-            ? 'h-full overflow-hidden p-0 m-0 [overscroll-behavior:none]'
-            : 'overflow-y-auto overflow-x-hidden [overscroll-behavior:contain] pb-4'
-        }`}
-      >
-        <ScreenTransition screenKey={activeScreen}>
+      {/* Main Dynamic View with locked viewport for virtualized lists & camera */}
+      {(() => {
+        const isLockedViewportScreen =
+          activeScreen === 'scan_meter' ||
+          activeScreen === 'consumers' ||
+          activeScreen === 'history' ||
+          ((activeScreen === 'consumer_details' || activeScreen === 'reading_entry') && !selectedConsumer);
+
+        return (
+          <main
+            className={`flex-1 min-h-0 flex flex-col bg-slate-950 ${
+              activeScreen === 'scan_meter'
+                ? 'h-full overflow-hidden p-0 m-0 [overscroll-behavior:none]'
+                : isLockedViewportScreen
+                ? 'overflow-hidden [overscroll-behavior:none]'
+                : 'overflow-y-auto overflow-x-hidden twd-scroll-area [overscroll-behavior:contain] pb-4'
+            }`}
+          >
+            <ScreenTransition screenKey={activeScreen} lockHeight={isLockedViewportScreen}>
           {activeScreen === 'dashboard' && (
             <ScreenErrorBoundary screenName="Dashboard" onRecoverToDashboard={() => navigateTo('dashboard')}>
               <DashboardScreen
@@ -1171,9 +1245,9 @@ export function App() {
             <ScreenErrorBoundary screenName="Consumers Directory" onRecoverToDashboard={() => navigateTo('dashboard')}>
               <ConsumersScreen
                 consumers={consumers}
+                allRouteConsumers={allRouteConsumers}
                 readings={readings}
                 currentUser={currentUser}
-                scrollContainer={mainScrollElement}
                 onSelectConsumer={(c: Consumer) => {
                   setConsumerDetailsOrigin('consumers');
                   setSelectedConsumer(c);
@@ -1203,15 +1277,17 @@ export function App() {
                       ? 'Readings History'
                       : consumerDetailsOrigin === 'dashboard'
                       ? 'Dashboard'
+                      : consumerDetailsOrigin === 'debug'
+                      ? 'Updates'
                       : 'Consumers Directory'
                   }
                 />
               ) : (
                 <ConsumersScreen
                   consumers={consumers}
+                  allRouteConsumers={allRouteConsumers}
                   readings={readings}
                   currentUser={currentUser}
-                  scrollContainer={mainScrollElement}
                   onSelectConsumer={(c: Consumer) => {
                     setConsumerDetailsOrigin('consumers');
                     setSelectedConsumer(c);
@@ -1238,6 +1314,7 @@ export function App() {
                   initialPhotoUrl={ocrInitialData.photoUrl}
                   initialOcrConfidence={ocrInitialData.confidence}
                   onSaveReading={handleSaveReading}
+                  onReloadData={reloadData}
                   onNavigate={navigateTo}
                   onScanWithCamera={handleScanMeter}
                   onSelectNextConsumer={(c: Consumer) => setSelectedConsumer(c)}
@@ -1245,9 +1322,9 @@ export function App() {
               ) : (
                 <ConsumersScreen
                   consumers={consumers}
+                  allRouteConsumers={allRouteConsumers}
                   readings={readings}
                   currentUser={currentUser}
-                  scrollContainer={mainScrollElement}
                   onSelectConsumer={(c: Consumer) => {
                     setSelectedConsumer(c);
                     navigateTo('reading_entry', {
@@ -1267,6 +1344,7 @@ export function App() {
               <ScanMeterScreen
                 consumer={selectedConsumer}
                 consumers={consumers}
+                allRouteConsumers={allRouteConsumers}
                 currentUser={currentUser}
                 onNavigate={navigateTo}
                 onOCRComplete={handleOCRComplete}
@@ -1293,8 +1371,7 @@ export function App() {
             <ScreenErrorBoundary screenName="Reading History" onRecoverToDashboard={() => navigateTo('dashboard')}>
               <HistoryScreen
                 readings={readings}
-                consumers={consumers}
-                scrollContainer={mainScrollElement}
+                consumers={allRouteConsumers.length > 0 ? allRouteConsumers : consumers}
                 onSelectConsumer={(c: Consumer) => {
                   setConsumerDetailsOrigin('history');
                   setSelectedConsumer(c);
@@ -1319,10 +1396,22 @@ export function App() {
           )}
 
           {activeScreen === 'debug' && (
-            <ScreenErrorBoundary screenName="Diagnostics" onRecoverToDashboard={() => navigateTo('dashboard')}>
+            <ScreenErrorBoundary screenName="Consumers & Updates" onRecoverToDashboard={() => navigateTo('dashboard')}>
               <DebugScreen
                 syncState={syncState}
+                consumers={consumers}
+                allRouteConsumers={allRouteConsumers}
+                readings={readings}
+                user={currentUser}
                 onNavigate={navigateTo}
+                onSelectConsumer={(c: Consumer) => {
+                  setConsumerDetailsOrigin('debug');
+                  setSelectedConsumer(c);
+                  navigateTo('consumer_details', {
+                    title: 'Loading Consumer Profile',
+                    subtitle: `${c.name} (${c.accountNumber})`,
+                  });
+                }}
                 onResetDatabase={handleResetDatabase}
                 onSyncTrigger={handleTriggerSync}
               />
@@ -1368,6 +1457,8 @@ export function App() {
           )}
         </ScreenTransition>
       </main>
+        );
+      })()}
 
 
       {/* Elegant Dark Persistent Navigation Bar (Pinned and Locked) */}

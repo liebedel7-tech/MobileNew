@@ -663,6 +663,24 @@ async function syncConsumersFromCentral(force = false): Promise<boolean> {
             id: c.id || `WDT-CENTRAL-${String(c.accountNumber || Date.now()).replace(/[^a-zA-Z0-9]/g, '')}`,
           });
         }
+
+        // Sync physical meter status from Central unless explicitly overridden locally on this gateway
+        const cleanMeter = String(c.meterNumber || c.meterSerial || '').trim().toUpperCase();
+        const cleanAcc = String(c.accountNumber || '').trim();
+        if (cleanMeter || cleanAcc) {
+          const matchedMeter = INITIAL_METERS.find(m =>
+            (cleanMeter && m.meterNumber && m.meterNumber.toUpperCase() === cleanMeter) ||
+            (cleanMeter && m.serialNumber && m.serialNumber.toUpperCase() === cleanMeter) ||
+            (cleanAcc && m.linkedAccountNumber && m.linkedAccountNumber === cleanAcc)
+          );
+          const centralMeterStatus = c.meterStatus || c.waterMeterStatus;
+          if (matchedMeter && !matchedMeter.localOverride && centralMeterStatus) {
+            matchedMeter.status = String(centralMeterStatus).toLowerCase().trim();
+            if (c.meterStatusRemarks !== undefined) {
+              matchedMeter.remarks = c.meterStatusRemarks;
+            }
+          }
+        }
       }
       lastCentralConsumersSyncAt = Date.now();
       return true;
@@ -2183,11 +2201,13 @@ app.get(['/api/consumers', '/api/sync/pull', '/consumers', '/sync/pull'], async 
         (m.linkedAccountNumber && m.linkedAccountNumber === cleanAcc)
       );
 
-      const meterStatus = matchedMeter ? matchedMeter.status : (c.meterStatus || 'active');
+      const meterStatus = matchedMeter?.localOverride
+        ? matchedMeter.status
+        : (c.meterStatus || c.waterMeterStatus || matchedMeter?.status || 'active');
       return {
         ...c,
         meterStatus,
-        meterStatusRemarks: matchedMeter?.remarks || c.meterStatusRemarks,
+        meterStatusRemarks: matchedMeter?.localOverride ? matchedMeter.remarks : (c.meterStatusRemarks || matchedMeter?.remarks),
       };
     });
 
@@ -2216,7 +2236,10 @@ app.get(['/api/consumers', '/api/sync/pull', '/consumers', '/sync/pull'], async 
       .map(c => {
         const cleanMeter = (c.meterNumber || c.meterSerial || '').toUpperCase();
         const matched = INITIAL_METERS.find(m => m.meterNumber.toUpperCase() === cleanMeter);
-        return { ...c, meterStatus: matched ? matched.status : (c.meterStatus || 'active') };
+        const meterStatus = matched?.localOverride
+          ? matched.status
+          : (c.meterStatus || c.waterMeterStatus || matched?.status || 'active');
+        return { ...c, meterStatus };
       })
       .filter(isValidatedForFieldReading);
 
@@ -2549,6 +2572,7 @@ app.post(['/api/meters/:meterNumber/status', '/api/meters/update-status', '/mete
       if (remarks !== undefined) meter.remarks = remarks;
       meter.statusUpdatedAt = nowIso;
       meter.statusUpdatedBy = adminName;
+      meter.localOverride = true;
     } else {
       meter = {
         meterNumber,
@@ -2558,6 +2582,7 @@ app.post(['/api/meters/:meterNumber/status', '/api/meters/update-status', '/mete
         remarks: remarks || '',
         statusUpdatedAt: nowIso,
         statusUpdatedBy: adminName,
+        localOverride: true,
       };
       INITIAL_METERS.push(meter);
     }
@@ -3349,7 +3374,9 @@ const handleRejectReading = (req: any, res: any) => {
   const { id } = req.params;
   const { reason, rejectedBy } = req.body || {};
 
-  const reading = serverReadings.find((r: any) => r.id === id || r.accountNumber === id);
+  const reading =
+    serverReadings.slice().reverse().find((r: any) => (r.id === id || r.accountNumber === id) && (r.approvalStatus === 'pending_approval' || r.status === 'PENDING_APPROVAL' || r.status === 'PENDING_SYNC')) ||
+    serverReadings.slice().reverse().find((r: any) => r.id === id || r.accountNumber === id);
   if (!reading) {
     return res.status(404).json({ success: false, message: 'Reading not found' });
   }

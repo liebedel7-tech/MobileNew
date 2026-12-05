@@ -550,7 +550,9 @@ export class SyncService {
           const sReadings: any[] = readingsData?.readings || readingsData?.data || [];
           if (Array.isArray(sReadings) && sReadings.length > 0) {
             for (const sr of sReadings) {
-              if (sr.approvalStatus === 'approved' || sr.status === 'APPROVED' || sr.status === 'approved') {
+              const ap = String(sr.approvalStatus || '').trim().toLowerCase();
+              const st = String(sr.status || '').trim().toLowerCase();
+              if (ap === 'approved' || st === 'approved' || st === 'verified') {
                 await DatabaseHelper.updateReadingApprovalStatus(sr.id || sr.accountNumber, 'approved', {
                   accountNumber: sr.accountNumber,
                   approvedBy: sr.approvedBy || 'Admin Supervisor',
@@ -559,9 +561,12 @@ export class SyncService {
                   previousReading: sr.previousReading,
                   consumption: sr.consumption,
                 });
-              } else if (sr.approvalStatus === 'rejected') {
+              } else if (ap === 'rejected' || st === 'rejected') {
                 await DatabaseHelper.updateReadingApprovalStatus(sr.id || sr.accountNumber, 'rejected', {
                   accountNumber: sr.accountNumber,
+                  currentReading: sr.currentReading,
+                  previousReading: sr.previousReading,
+                  consumption: sr.consumption,
                   rejectionReason: sr.rejectionReason,
                 });
               }

@@ -314,21 +314,45 @@ export async function universalApiFetch(path: string, init?: RequestInit): Promi
   let attemptsCount = 0;
   let lastAttemptedUrl = cleanPath;
 
+  const createTimedFetchInit = (extraHeaders: Record<string, string>) => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    if (controller) {
+      timerId = setTimeout(() => controller.abort(), 10000);
+      if (init?.signal) {
+        if (init.signal.aborted) {
+          controller.abort();
+        } else {
+          init.signal.addEventListener('abort', () => controller.abort(), { once: true });
+        }
+      }
+    }
+    return {
+      fetchInit: {
+        ...init,
+        signal: controller ? controller.signal : init?.signal,
+        headers: {
+          'Accept': 'application/json',
+          ...extraHeaders,
+          ...(init?.headers || {}),
+        },
+      },
+      clear: () => {
+        if (timerId !== null) clearTimeout(timerId);
+      },
+    };
+  };
+
   for (let i = 0; i < candidates.length; i++) {
     const base = candidates[i];
     const fullUrl = base ? `${base.replace(/\/+$/, '').replace(/\/api$/, '')}${cleanPath}` : cleanPath;
     lastAttemptedUrl = fullUrl;
     attemptsCount++;
 
+    const timed = createTimedFetchInit(authHeaders);
     try {
-      const response = await fetch(fullUrl, {
-        ...init,
-        headers: {
-          'Accept': 'application/json',
-          ...authHeaders,
-          ...(init?.headers || {}),
-        },
-      });
+      const response = await fetch(fullUrl, timed.fetchInit);
+      timed.clear();
 
       lastResponse = response;
 
@@ -389,6 +413,7 @@ export async function universalApiFetch(path: string, init?: RequestInit): Promi
         console.warn(`[TWD-API] Server error HTTP ${response.status} on [${method}] ${fullUrl} (attempt ${attemptsCount}/${candidates.length})`);
       }
     } catch (err: any) {
+      timed.clear();
       lastError = err;
       console.warn(`[TWD-API] Network attempt ${attemptsCount}/${candidates.length} failed for [${method}] ${fullUrl}:`, err?.message || err);
     }
@@ -415,15 +440,11 @@ export async function universalApiFetch(path: string, init?: RequestInit): Promi
   }
 
   // Fallback: direct relative request
+  const directTimed = createTimedFetchInit({});
   try {
     attemptsCount++;
-    const directRes = await fetch(cleanPath, {
-      ...init,
-      headers: {
-        'Accept': 'application/json',
-        ...(init?.headers || {}),
-      },
-    });
+    const directRes = await fetch(cleanPath, directTimed.fetchInit);
+    directTimed.clear();
 
     const durationMs = Math.round(
       (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startTime
@@ -446,6 +467,8 @@ export async function universalApiFetch(path: string, init?: RequestInit): Promi
     }
   } catch (directErr: any) {
     console.warn(`[TWD-API] Direct relative fetch failed for [${method}] ${cleanPath}:`, directErr?.message || directErr);
+  } finally {
+    directTimed.clear();
   }
 
   const durationMs = Math.round(

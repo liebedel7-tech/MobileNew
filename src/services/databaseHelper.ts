@@ -425,7 +425,7 @@ export class DatabaseHelper {
 
   static async getConsumerByTagOrMeterNumber(tag: string, routes?: string[] | string | null): Promise<Consumer | null> {
     if (!tag) return null;
-    const all = routes ? await this.getConsumersForReader(routes) : await this.getAllConsumers();
+    const all = routes ? await this.getAllConsumersForRoute(routes) : await this.getAllConsumers();
     const rawClean = tag.trim().toLowerCase();
     const alphanumericOnly = rawClean.replace(/[^a-z0-9]/g, '');
 
@@ -946,7 +946,7 @@ export class DatabaseHelper {
                 previousReadingDate: approvalStatus === 'approved' 
                   ? (matchedReading.readingDate || nowIso.split('T')[0]) 
                   : matchedConsumer.previousReadingDate,
-                isReadThisMonth: true,
+                isReadThisMonth: approvalStatus === 'approved',
                 currentMonthReading: matchedReading,
                 lastSyncDate: nowIso,
               };

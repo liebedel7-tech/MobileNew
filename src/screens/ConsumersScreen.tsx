@@ -9,7 +9,6 @@ import {
   ChevronRight,
   ArrowLeft,
   Droplet,
-  PowerOff,
   ShieldAlert,
   Lock,
   X
@@ -61,9 +60,7 @@ const ConsumerDirectoryCard: React.FC<ConsumerCardProps> = React.memo(
         tabIndex={0}
         className={`consumer-card bg-slate-900 border rounded-2xl p-4 space-y-3 transition cursor-pointer active:scale-[0.99] ${
           !isReadyForReading
-            ? 'border-rose-900/50 bg-slate-900/60 hover:border-rose-700/70'
-            : hasRecordedReading
-            ? 'border-slate-800/90 hover:border-sky-500/70'
+            ? 'border-rose-900/60 bg-slate-900/70 hover:border-rose-700/70'
             : 'border-slate-800/90 hover:border-sky-500/70'
         }`}
         onClick={() => onSelectConsumer(consumer)}
@@ -100,7 +97,7 @@ const ConsumerDirectoryCard: React.FC<ConsumerCardProps> = React.memo(
           {!isReadyForReading ? (
             <span className="text-xs font-semibold text-rose-300 flex items-center gap-1 shrink-0 whitespace-nowrap pt-0.5">
               <Lock className="w-3.5 h-3.5" />
-              <span>{isDisconnected ? 'Disconnected' : 'Unverified'}</span>
+              <span>{isDisconnected ? 'Blocked / Disconnected' : 'Blocked'}</span>
             </span>
           ) : isApproved ? (
             <span className="text-xs font-semibold text-emerald-300 flex items-center gap-1 shrink-0 whitespace-nowrap pt-0.5">
@@ -135,7 +132,7 @@ const ConsumerDirectoryCard: React.FC<ConsumerCardProps> = React.memo(
             <div className="text-xs text-rose-200 flex items-center gap-1.5">
               <ShieldAlert className="w-3.5 h-3.5 text-rose-400 shrink-0" />
               <span className="truncate">
-                {deactivationReason || 'Withheld from field reading until reactivated.'}
+                {deactivationReason || 'Blocked from field reading until reactivated by Admin.'}
               </span>
             </div>
           )}
@@ -272,9 +269,9 @@ const ConsumerDirectoryRow = ({
 
 interface ConsumersScreenProps {
   consumers: Consumer[];
+  allRouteConsumers?: Consumer[];
   readings?: MeterReading[];
   currentUser?: StaffUser | null;
-  scrollContainer?: HTMLElement | null;
   onSelectConsumer: (consumer: Consumer) => void;
   onNavigate: (screen: ActiveScreen) => void;
   onStartReading: (consumer: Consumer) => void;
@@ -282,17 +279,55 @@ interface ConsumersScreenProps {
 
 export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
   consumers,
+  allRouteConsumers: allRouteConsumersProp,
   readings = [],
   currentUser,
-  scrollContainer,
   onSelectConsumer,
   onNavigate,
   onStartReading,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedBarangay, setSelectedBarangay] = useState('ALL');
-  const [filterStatus, setFilterStatus] = useState<'READY' | 'ALL' | 'READ' | 'UNREAD' | 'DEACTIVATED'>('READY');
-  const [allRouteConsumers, setAllRouteConsumers] = useState<Consumer[]>([]);
+  const [filterStatus, setFilterStatus] = useState<'READY' | 'UNREAD' | 'READ'>('READY');
+  const [fallbackAllConsumers, setFallbackAllConsumers] = useState<Consumer[]>([]);
+  const listViewportRef = React.useRef<HTMLDivElement | null>(null);
+  const [listHeight, setListHeight] = useState<number>(460);
+
+  useEffect(() => {
+    const el = listViewportRef.current;
+    if (!el) return;
+
+    const updateHeight = () => {
+      const next = Math.floor(el.clientHeight);
+      if (next > 80) {
+        setListHeight((prev) => (prev !== next ? next : prev));
+      }
+    };
+
+    updateHeight();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateHeight);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', updateHeight);
+    return () => window.removeEventListener('resize', updateHeight);
+  }, []);
+
+  useEffect(() => {
+    if (allRouteConsumersProp !== undefined) return;
+    const routes = currentUser?.assignedRoutes || (currentUser?.zone ? [currentUser.zone] : undefined);
+    DatabaseHelper.getAllConsumersForRoute(routes).then((list) => {
+      setFallbackAllConsumers(list);
+    });
+  }, [allRouteConsumersProp, consumers, currentUser]);
+
+  const effectiveAllRouteConsumers =
+    allRouteConsumersProp !== undefined
+      ? allRouteConsumersProp
+      : fallbackAllConsumers.length > 0
+      ? fallbackAllConsumers
+      : consumers;
 
   const readingSummaryMap = useMemo(() => {
     const map = new Map<string, { count: number; latest?: MeterReading }>();
@@ -326,54 +361,53 @@ export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
     return map;
   }, [readings]);
 
-  useEffect(() => {
-    const routes = currentUser?.assignedRoutes || (currentUser?.zone ? [currentUser.zone] : undefined);
-    DatabaseHelper.getAllConsumersForRoute(routes).then((list) => {
-      setAllRouteConsumers(list);
-    });
-  }, [consumers, currentUser]);
-
-  const baseConsumerPool = useMemo(() => {
-    const raw =
-      filterStatus === 'DEACTIVATED' || filterStatus === 'ALL'
-        ? allRouteConsumers.length > 0
-          ? allRouteConsumers
-          : consumers
-        : consumers.filter(isValidatedForFieldReading);
-
-    const seen = new Set<string>();
-    const unique: Consumer[] = [];
-    for (const c of raw) {
-      const key = (c.accountNumber || '').trim().toLowerCase() || c.id;
-      if (!seen.has(key)) {
-        seen.add(key);
-        unique.push(c);
+  const { activeConsumers, searchableAllConsumers } = useMemo(() => {
+    const dedupeAndSort = (raw: Consumer[]) => {
+      const seen = new Set<string>();
+      const unique: Consumer[] = [];
+      for (const c of raw) {
+        const key = (c.accountNumber || '').trim().toLowerCase() || c.id;
+        if (!seen.has(key)) {
+          seen.add(key);
+          unique.push(c);
+        }
       }
-    }
-    return unique.sort((a, b) => {
-      const seqA = a.sequenceNo ?? 99999;
-      const seqB = b.sequenceNo ?? 99999;
-      if (seqA !== seqB) return seqA - seqB;
-      return (a.accountNumber || '').localeCompare(b.accountNumber || '');
-    });
-  }, [consumers, allRouteConsumers, filterStatus]);
+      return unique.sort((a, b) => {
+        const seqA = a.sequenceNo ?? 99999;
+        const seqB = b.sequenceNo ?? 99999;
+        if (seqA !== seqB) return seqA - seqB;
+        return (a.accountNumber || '').localeCompare(b.accountNumber || '');
+      });
+    };
+
+    const allSorted = dedupeAndSort(
+      effectiveAllRouteConsumers.length > 0 ? effectiveAllRouteConsumers : consumers
+    );
+    const activeSorted = dedupeAndSort(
+      (consumers.length > 0 ? consumers : allSorted).filter(isValidatedForFieldReading)
+    );
+    return {
+      activeConsumers: activeSorted,
+      searchableAllConsumers: allSorted,
+    };
+  }, [consumers, effectiveAllRouteConsumers]);
 
   const barangays = useMemo(() => {
-    const list = Array.from(new Set([...TAGOLOAN_BARANGAYS, ...baseConsumerPool.map((c) => c.barangay)])).filter(Boolean);
+    const list = Array.from(
+      new Set([...TAGOLOAN_BARANGAYS, ...searchableAllConsumers.map((c) => c.barangay)])
+    ).filter(Boolean);
     return ['ALL', ...list.sort()];
-  }, [baseConsumerPool]);
+  }, [searchableAllConsumers]);
 
-  const deactivatedCount = useMemo(() => {
-    return allRouteConsumers.filter((c) => !isValidatedForFieldReading(c)).length;
-  }, [allRouteConsumers]);
-
-  const readyCount = useMemo(() => {
-    return allRouteConsumers.filter(isValidatedForFieldReading).length;
-  }, [allRouteConsumers]);
+  const trimmedQuery = searchTerm.trim();
 
   const filteredConsumers = useMemo(() => {
-    const query = searchTerm.trim().toLowerCase();
-    return baseConsumerPool.filter((c) => {
+    const query = trimmedQuery.toLowerCase();
+    // Blocked/unreadable consumers do NOT display in Consumers by default,
+    // but remain searchable when user enters a search term.
+    const pool = query ? searchableAllConsumers : activeConsumers;
+
+    return pool.filter((c) => {
       const matchSearch =
         !query ||
         (c.name || '').toLowerCase().includes(query) ||
@@ -383,22 +417,32 @@ export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
         (c.address || '').toLowerCase().includes(query) ||
         (c.barangay || '').toLowerCase().includes(query);
 
+      if (!matchSearch) return false;
+
       const matchBarangay = selectedBarangay === 'ALL' || c.barangay === selectedBarangay;
+      if (!matchBarangay) return false;
 
       const isReady = isValidatedForFieldReading(c);
-      let matchStatus = true;
-      if (filterStatus === 'READY') matchStatus = isReady;
-      if (filterStatus === 'READ') matchStatus = isReady && !!c.isReadThisMonth;
-      if (filterStatus === 'UNREAD') matchStatus = isReady && !c.isReadThisMonth;
-      if (filterStatus === 'DEACTIVATED') matchStatus = !isReady;
+      if (!isReady) {
+        // Blocked/unreadable accounts only appear when actively searching and always surface clearly as Locked.
+        return Boolean(query);
+      }
 
-      return matchSearch && matchBarangay && matchStatus;
+      if (filterStatus === 'READ') return Boolean(c.isReadThisMonth);
+      if (filterStatus === 'UNREAD') return !c.isReadThisMonth;
+      return true;
     });
-  }, [baseConsumerPool, searchTerm, selectedBarangay, filterStatus]);
+  }, [activeConsumers, searchableAllConsumers, trimmedQuery, selectedBarangay, filterStatus]);
 
+  const blockedSearchMatchCount = useMemo(() => {
+    if (!trimmedQuery) return 0;
+    return filteredConsumers.filter((c) => !isValidatedForFieldReading(c)).length;
+  }, [filteredConsumers, trimmedQuery]);
+
+  // Keep a stable measurement key so changing filters or search terms doesn't discard row heights
   const dynamicRowHeight = useDynamicRowHeight({
-    defaultRowHeight: filterStatus === 'DEACTIVATED' || filterStatus === 'ALL' ? 235 : 210,
-    key: `${filterStatus}-${selectedBarangay}-${searchTerm.trim()}-${filteredConsumers.length}`,
+    defaultRowHeight: 210,
+    key: 'consumers-directory-v2',
   });
 
   const getConsumerRowKey = useCallback(
@@ -417,9 +461,9 @@ export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
   );
 
   return (
-    <div className="p-3.5 sm:p-5 max-w-5xl mx-auto w-full space-y-3.5 pb-20">
-      {/* Sticky Search & Breadcrumb Header */}
-      <div className="sticky top-0 z-20 bg-slate-950/95 backdrop-blur-md pt-1 pb-3 -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 border-b border-slate-800/80 space-y-2.5 shadow-md">
+    <div className="h-full min-h-0 flex flex-col max-w-4xl mx-auto w-full px-3.5 sm:px-5 pt-3.5">
+      {/* Pinned Search & Filter Controls (never reflows or overlaps list) */}
+      <div className="shrink-0 space-y-2.5 pb-3 border-b border-slate-800/80 bg-slate-950">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
@@ -430,7 +474,7 @@ export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
             <span>Dashboard</span>
           </button>
           <span className="text-xs font-mono text-slate-400 tabular-nums">
-            Showing <strong className="text-white">{filteredConsumers.length}</strong> of {consumers.length}
+            Showing <strong className="text-white">{filteredConsumers.length}</strong> of {activeConsumers.length}
           </span>
         </div>
 
@@ -447,7 +491,7 @@ export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Search name, account, or meter tag..."
-            className="w-full h-11 bg-slate-900 border border-slate-700/80 focus:border-sky-500 rounded-xl pl-10 pr-10 text-sm text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-sky-500 transition shadow-inner font-sans"
+            className="w-full h-11 bg-slate-900 border border-slate-700/80 focus:border-sky-500 rounded-xl pl-10 pr-10 text-[16px] sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-sky-500 transition shadow-inner font-sans"
           />
           {searchTerm && (
             <button
@@ -461,136 +505,116 @@ export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
             </button>
           )}
         </div>
-      </div>
 
-      {/* Directory Title */}
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <div>
-          <h2 className="text-xl font-bold text-white tracking-[0.005em]">
-            Consumer Directory
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-            Field meter reading sequence
-          </p>
+        {/* Directory Title */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-lg sm:text-xl font-bold text-white tracking-[0.005em] leading-tight">
+              Consumer Directory
+            </h2>
+            <p className="text-xs text-slate-300 mt-0.5 truncate">
+              Active field meter reading sequence
+            </p>
+          </div>
+          {currentUser && (
+            <span className="text-xs font-mono text-sky-300 font-semibold shrink-0 truncate max-w-[45%]">
+              {currentUser.assignedRoutes && currentUser.assignedRoutes.length > 0
+                ? currentUser.assignedRoutes.join(', ')
+                : currentUser.zone || 'All Routes'}
+            </span>
+          )}
         </div>
-        {currentUser && (
-          <span className="text-xs font-mono text-sky-300 font-semibold">
-            {currentUser.assignedRoutes && currentUser.assignedRoutes.length > 0
-              ? currentUser.assignedRoutes.join(', ')
-              : currentUser.zone || 'All Routes'}
-          </span>
+
+        {/* Status Tabs & Barangay Filter */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              onClick={() => setFilterStatus('READY')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                filterStatus === 'READY'
+                  ? 'bg-sky-600 text-white shadow-sm'
+                  : 'bg-slate-900 border border-slate-800 text-slate-300 hover:text-white'
+              }`}
+            >
+              <Droplet className="w-3.5 h-3.5" />
+              <span>Active ({activeConsumers.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFilterStatus('UNREAD')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                filterStatus === 'UNREAD'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-900 border border-slate-800 text-slate-300 hover:text-white'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span>Unread</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFilterStatus('READ')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                filterStatus === 'READ'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-900 border border-slate-800 text-slate-300 hover:text-white'
+              }`}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Completed</span>
+            </button>
+          </div>
+
+          <select
+            value={selectedBarangay}
+            onChange={(e) => setSelectedBarangay(e.target.value)}
+            aria-label="Filter by Tagoloan Barangay"
+            className="w-full sm:w-auto sm:ml-auto bg-slate-900 border border-slate-800 text-xs font-semibold text-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-sky-500"
+          >
+            {barangays.map((b) => (
+              <option key={b} value={b}>
+                {b === 'ALL' ? 'All Barangays' : `Brgy. ${b}`}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {blockedSearchMatchCount > 0 && (
+          <div className="bg-rose-950/40 border border-rose-900/60 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs text-rose-200">
+            <span className="flex items-center gap-1.5 min-w-0 truncate">
+              <ShieldAlert className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <span className="truncate">
+                Includes {blockedSearchMatchCount} blocked/unavailable {blockedSearchMatchCount === 1 ? 'account' : 'accounts'} (Locked)
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate('debug')}
+              className="text-rose-300 hover:text-white font-semibold underline shrink-0 cursor-pointer"
+            >
+              Updates
+            </button>
+          </div>
         )}
       </div>
 
-      {/* Status Tabs & Barangay Filter */}
-      <div className="space-y-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-          <button
-            type="button"
-            onClick={() => setFilterStatus('READY')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              filterStatus === 'READY'
-                ? 'bg-sky-600 text-white shadow-sm'
-                : 'bg-slate-900 border border-slate-800 text-slate-300 hover:text-white'
-            }`}
-          >
-            <Droplet className="w-3.5 h-3.5" />
-            <span>Active ({readyCount})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilterStatus('UNREAD')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              filterStatus === 'UNREAD'
-                ? 'bg-blue-600 text-white'
-                : 'bg-slate-900 border border-slate-800 text-slate-300 hover:text-white'
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>Unread</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilterStatus('READ')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              filterStatus === 'READ'
-                ? 'bg-emerald-600 text-white'
-                : 'bg-slate-900 border border-slate-800 text-slate-300 hover:text-white'
-            }`}
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Completed</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilterStatus('DEACTIVATED')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              filterStatus === 'DEACTIVATED'
-                ? 'bg-rose-900 text-rose-100 border border-rose-700'
-                : 'bg-slate-900 border border-slate-800 text-rose-400 hover:text-rose-200'
-            }`}
-          >
-            <PowerOff className="w-3.5 h-3.5" />
-            <span>Deactivated ({deactivatedCount})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilterStatus('ALL')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap shrink-0 cursor-pointer ${
-              filterStatus === 'ALL'
-                ? 'bg-slate-700 text-white'
-                : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
-            }`}
-          >
-            All
-          </button>
-        </div>
-
-        <select
-          value={selectedBarangay}
-          onChange={(e) => setSelectedBarangay(e.target.value)}
-          aria-label="Filter by Tagoloan Barangay"
-          className="w-full sm:w-auto bg-slate-900 border border-slate-800 text-xs font-semibold text-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-sky-500"
-        >
-          {barangays.map((b) => (
-            <option key={b} value={b}>
-              {b === 'ALL' ? 'All Barangays' : `Brgy. ${b}`}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* Notice when viewing Deactivated Filter */}
-      {filterStatus === 'DEACTIVATED' && (
-        <div className="bg-rose-950/30 border border-rose-900/60 rounded-xl p-3 flex items-start gap-2.5 text-xs text-rose-200">
-          <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-          <div>
-            <span className="font-bold block">Deactivated / Inactive Accounts</span>
-            <p className="text-xs text-rose-300/80 mt-0.5">
-              Withheld from field meter reading until reactivated by Central Admin.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Virtualized Consumers List (react-window v2 with dynamic row height) */}
-      <div>
+      {/* Virtualized Scroll Viewport (locked height avoids container resize shifts) */}
+      <div ref={listViewportRef} className="flex-1 min-h-0 pt-3">
         {filteredConsumers.length === 0 ? (
           <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-8 text-center text-slate-400 space-y-3">
             <AlertCircle className="w-8 h-8 mx-auto text-slate-500" />
             <div className="font-bold text-sm text-slate-300">No Consumers Found</div>
             <p className="text-xs text-slate-500">
-              {searchTerm.trim()
-                ? `No matching records found for "${searchTerm.trim()}".`
+              {trimmedQuery
+                ? `No matching records found for "${trimmedQuery}".`
                 : selectedBarangay !== 'ALL'
-                ? `No consumers in Brgy. ${selectedBarangay} match the active filters.`
-                : 'No consumers match the active status filters.'}
+                ? `No active consumers in Brgy. ${selectedBarangay} match the active filters.`
+                : 'No active consumers match the current filter.'}
             </p>
-            {searchTerm.trim() && (
+            {trimmedQuery && (
               <button
                 type="button"
                 onClick={() => setSearchTerm('')}
@@ -608,9 +632,10 @@ export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
             rowHeight={dynamicRowHeight}
             rowProps={consumerRowProps}
             rowKey={getConsumerRowKey}
-            overscanCount={4}
-            defaultHeight={520}
-            scrollElement={scrollContainer !== undefined ? scrollContainer : 'window'}
+            overscanCount={5}
+            defaultHeight={460}
+            style={{ height: listHeight, width: '100%' }}
+            className="twd-scroll-area overscroll-contain pb-4"
           />
         )}
       </div>
