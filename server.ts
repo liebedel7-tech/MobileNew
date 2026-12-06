@@ -442,8 +442,13 @@ function normalizeLoc(s: string) {
   return (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-const DEFAULT_CENTRAL_API_URL = 'https://twd-6pqd.onrender.com';
+const DEFAULT_CENTRAL_API_URL = 'https://twd-8135.onrender.com';
 const LEGACY_SEED_READER_IDS = new Set(INITIAL_READERS.map(r => (r.id || '').toLowerCase()));
+
+function isRetiredCentralUrl(url: string): boolean {
+  const lower = (url || '').toLowerCase();
+  return lower.includes('twd-6pqd.onrender.com') || lower.includes('ui6fsepfskrowqsfycbac7-946013608969.asia-southeast1.run.app');
+}
 
 function getCentralApiUrl(): string {
   const raw = (
@@ -451,18 +456,21 @@ function getCentralApiUrl(): string {
     process.env.VITE_CENTRAL_API_URL ||
     DEFAULT_CENTRAL_API_URL
   ).trim().replace(/\/+$/, '').replace(/\/api$/, '');
+  if (!raw || isRetiredCentralUrl(raw)) {
+    return DEFAULT_CENTRAL_API_URL;
+  }
   return raw;
 }
 
 function getCentralWsUrl(): string {
   const explicit = (process.env.CENTRAL_WS_URL || process.env.VITE_CENTRAL_WS_URL || '').trim();
-  if (explicit) return explicit;
+  if (explicit && !isRetiredCentralUrl(explicit)) return explicit;
   try {
     const parsed = new URL(getCentralApiUrl());
     const proto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${proto}//${parsed.host}/ws`;
   } catch {
-    return 'wss://twd-6pqd.onrender.com/ws';
+    return 'wss://twd-8135.onrender.com/ws';
   }
 }
 
@@ -868,7 +876,7 @@ function connectCentralWebSocket() {
       centralWsAttempts = 0;
       console.log(`[Central WS Bridge] Connected to ${wsUrl}`);
       try {
-        ws.send(JSON.stringify({ type: 'PING', payload: { client: 'mobile-terminal', url: process.env.MOBILE_TERMINAL_URL || 'https://meterreader.onrender.com' } }));
+        ws.send(JSON.stringify({ type: 'PING', payload: { client: 'mobile-terminal', url: process.env.MOBILE_TERMINAL_URL || process.env.VITE_MOBILE_TERMINAL_URL || 'https://meterreader.onrender.com' } }));
       } catch {
         // ignore
       }
@@ -962,7 +970,7 @@ app.get(['/api/health', '/health'], (req, res) => {
 
 // Remote System Probe & Gateway Forwarder
 app.all(['/api/system/probe', '/api/gateway/probe'], async (req, res) => {
-  const targetBaseUrl = (req.query.baseUrl || req.body?.baseUrl || process.env.CENTRAL_API_URL || 'https://twd-6pqd.onrender.com').toString();
+  const targetBaseUrl = (req.query.baseUrl || req.body?.baseUrl || getCentralApiUrl()).toString();
   const endpoint = (req.query.endpoint || req.body?.endpoint || '/api/health').toString();
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const fullTargetUrl = `${targetBaseUrl.replace(/\/+$/, '')}${cleanEndpoint}`;

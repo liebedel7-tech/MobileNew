@@ -88,7 +88,8 @@
 #### 10. System Connection Hub (`src/screens/SystemConnectionScreen.tsx`)
 * **Role**: Central Cloud Run interoperability bridge.
 * **Key Features**:
-  - Production Base URL: `https://ais-dev-ui6fsepfskrowqsfycbac7-946013608969.asia-southeast1.run.app`.
+  - Mobile Terminal URL: `https://meterreader.onrender.com`
+  - Central System URL: `https://twd-8135.onrender.com`.
   - Health check verification probe (`GET /api/health`).
   - Real-time latency measurement in milliseconds.
   - Direct route pull and batch push test tools.

@@ -93,7 +93,7 @@ export const LIVE_BACKEND_URL = typeof window !== 'undefined' && window.location
   ? window.location.origin 
   : '';
 
-export const DEFAULT_TAGOLOAN_CLOUD_URL = 'https://twd-6pqd.onrender.com';
+export const DEFAULT_TAGOLOAN_CLOUD_URL = 'https://twd-8135.onrender.com';
 export const DEFAULT_MOBILE_RENDER_URL = 'https://meterreader.onrender.com';
 
 // Dynamic Resolution: Default to the active server origin hosting this application
@@ -103,6 +103,44 @@ export const TAGOLOAN_SYSTEM_BASE_URL = typeof window !== 'undefined' && window.
   : '';
 
 export const DEFAULT_SERVER_URL = TAGOLOAN_SYSTEM_BASE_URL;
+
+const RETIRED_CENTRAL_HOSTS = ['twd-6pqd.onrender.com'];
+const RETIRED_PREVIEW_HOSTS = ['ui6fsepfskrowqsfycbac7-946013608969.asia-southeast1.run.app'];
+
+function sanitizeExternalUrl(raw?: string | null): string {
+  if (!raw || !raw.trim()) return '';
+  const clean = raw.trim().replace(/\/+$/, '').replace(/\/api$/, '');
+  const lower = clean.toLowerCase();
+  if (RETIRED_CENTRAL_HOSTS.some((host) => lower.includes(host))) {
+    return DEFAULT_TAGOLOAN_CLOUD_URL;
+  }
+  if (RETIRED_PREVIEW_HOSTS.some((host) => lower.includes(host))) {
+    return '';
+  }
+  return clean;
+}
+
+function readSanitizedStoredBaseUrl(): string {
+  if (typeof window === 'undefined' || !window.localStorage) return '';
+  const raw = window.localStorage.getItem('TWD_API_BASE_URL') || window.localStorage.getItem('twd_api_base_url');
+  if (!raw || !raw.trim()) return '';
+  const clean = raw.trim().replace(/\/+$/, '').replace(/\/api$/, '');
+  const lower = clean.toLowerCase();
+
+  if (RETIRED_CENTRAL_HOSTS.some((host) => lower.includes(host))) {
+    window.localStorage.setItem('TWD_API_BASE_URL', DEFAULT_TAGOLOAN_CLOUD_URL);
+    window.localStorage.setItem('twd_api_base_url', DEFAULT_TAGOLOAN_CLOUD_URL);
+    return DEFAULT_TAGOLOAN_CLOUD_URL;
+  }
+
+  if (RETIRED_PREVIEW_HOSTS.some((host) => lower.includes(host))) {
+    window.localStorage.removeItem('TWD_API_BASE_URL');
+    window.localStorage.removeItem('twd_api_base_url');
+    return '';
+  }
+
+  return clean;
+}
 
 export interface SystemConnectionConfig {
   baseUrl: string;
@@ -115,7 +153,7 @@ export interface SystemConnectionConfig {
 
 export function getSystemConnectionConfig(): SystemConnectionConfig {
   if (typeof window !== 'undefined' && window.localStorage) {
-    const baseUrl = window.localStorage.getItem('TWD_API_BASE_URL') || TAGOLOAN_SYSTEM_BASE_URL;
+    const baseUrl = readSanitizedStoredBaseUrl() || TAGOLOAN_SYSTEM_BASE_URL;
     const apiPrefix = window.localStorage.getItem('TWD_API_PREFIX') || '/api';
     const authMethod = (window.localStorage.getItem('TWD_AUTH_METHOD') || 'bearer') as 'bearer' | 'x-reader-id';
     const readerId = window.localStorage.getItem('TWD_READER_ID') || 'RDR-001';
@@ -162,11 +200,9 @@ export function getApiBaseUrl(): string {
   }
 
   // 1. User manual server override in localStorage
-  if (typeof window !== 'undefined' && window.localStorage) {
-    const stored = window.localStorage.getItem('TWD_API_BASE_URL') || window.localStorage.getItem('twd_api_base_url');
-    if (stored && stored.trim()) {
-      return stored.trim().replace(/\/+$/, '').replace(/\/api$/, '');
-    }
+  const stored = readSanitizedStoredBaseUrl();
+  if (stored) {
+    return stored;
   }
 
   // 2. Current origin (relative / active host)
@@ -182,8 +218,9 @@ export function getApiBaseUrl(): string {
                      meta.env.MOBILE_TERMINAL_URL || 
                      meta.env.VITE_API_URL || 
                      meta.env.VITE_CENTRAL_API_URL;
-      if (envUrl && typeof envUrl === 'string' && envUrl.trim()) {
-        return envUrl.trim().replace(/\/+$/, '').replace(/\/api$/, '');
+      const cleanEnv = sanitizeExternalUrl(typeof envUrl === 'string' ? envUrl : '');
+      if (cleanEnv) {
+        return cleanEnv;
       }
     }
   } catch {
@@ -214,14 +251,9 @@ export function getCandidateBackendUrls(): string[] {
   }
 
   // Candidate 3: Stored custom URL (if configured by admin or tester)
-  if (typeof window !== 'undefined' && window.localStorage) {
-    const stored = window.localStorage.getItem('TWD_API_BASE_URL') || window.localStorage.getItem('twd_api_base_url');
-    if (stored && stored.trim()) {
-      const clean = stored.trim().replace(/\/+$/, '').replace(/\/api$/, '');
-      if (clean && !candidates.includes(clean)) {
-        candidates.push(clean);
-      }
-    }
+  const stored = readSanitizedStoredBaseUrl();
+  if (stored && !candidates.includes(stored)) {
+    candidates.push(stored);
   }
 
   // Candidate 4: Vite / Environment Variable overrides
@@ -232,11 +264,9 @@ export function getCandidateBackendUrls(): string[] {
                         meta.env.MOBILE_TERMINAL_URL || 
                         meta.env.VITE_CENTRAL_API_URL || 
                         meta.env.VITE_API_URL;
-      if (envCustom && typeof envCustom === 'string' && envCustom.trim()) {
-        const cleanEnv = envCustom.trim().replace(/\/+$/, '').replace(/\/api$/, '');
-        if (cleanEnv && !candidates.includes(cleanEnv)) {
-          candidates.push(cleanEnv);
-        }
+      const cleanEnv = sanitizeExternalUrl(typeof envCustom === 'string' ? envCustom : '');
+      if (cleanEnv && !candidates.includes(cleanEnv)) {
+        candidates.push(cleanEnv);
       }
     }
   } catch {
