@@ -8,9 +8,9 @@ services:
       - key: NODE_ENV
         value: production
       - key: MOBILE_TERMINAL_URL
-        value: https://meterreader.onrender.com
+        value: https://meterreader-tyy5.onrender.com
       - key: VITE_MOBILE_TERMINAL_URL
-        value: https://meterreader.onrender.com
+        value: https://meterreader-tyy5.onrender.com
       - key: CENTRAL_API_URL
         value: https://twd-8135.onrender.com
       - key: VITE_CENTRAL_API_URL

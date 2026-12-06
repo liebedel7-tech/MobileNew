@@ -94,7 +94,7 @@ export const LIVE_BACKEND_URL = typeof window !== 'undefined' && window.location
   : '';
 
 export const DEFAULT_TAGOLOAN_CLOUD_URL = 'https://twd-8135.onrender.com';
-export const DEFAULT_MOBILE_RENDER_URL = 'https://meterreader.onrender.com';
+export const DEFAULT_MOBILE_RENDER_URL = 'https://meterreader-tyy5.onrender.com';
 
 // Dynamic Resolution: Default to the active server origin hosting this application
 // to guarantee 100% instant connectivity out of the box, with full support for external targets
@@ -105,6 +105,7 @@ export const TAGOLOAN_SYSTEM_BASE_URL = typeof window !== 'undefined' && window.
 export const DEFAULT_SERVER_URL = TAGOLOAN_SYSTEM_BASE_URL;
 
 const RETIRED_CENTRAL_HOSTS = ['twd-6pqd.onrender.com'];
+const RETIRED_MOBILE_HOSTS = ['meterreader.onrender.com'];
 const RETIRED_PREVIEW_HOSTS = ['ui6fsepfskrowqsfycbac7-946013608969.asia-southeast1.run.app'];
 
 function sanitizeExternalUrl(raw?: string | null): string {
@@ -113,6 +114,9 @@ function sanitizeExternalUrl(raw?: string | null): string {
   const lower = clean.toLowerCase();
   if (RETIRED_CENTRAL_HOSTS.some((host) => lower.includes(host))) {
     return DEFAULT_TAGOLOAN_CLOUD_URL;
+  }
+  if (RETIRED_MOBILE_HOSTS.some((host) => lower.includes(host))) {
+    return DEFAULT_MOBILE_RENDER_URL;
   }
   if (RETIRED_PREVIEW_HOSTS.some((host) => lower.includes(host))) {
     return '';
@@ -131,6 +135,12 @@ function readSanitizedStoredBaseUrl(): string {
     window.localStorage.setItem('TWD_API_BASE_URL', DEFAULT_TAGOLOAN_CLOUD_URL);
     window.localStorage.setItem('twd_api_base_url', DEFAULT_TAGOLOAN_CLOUD_URL);
     return DEFAULT_TAGOLOAN_CLOUD_URL;
+  }
+
+  if (RETIRED_MOBILE_HOSTS.some((host) => lower.includes(host))) {
+    window.localStorage.setItem('TWD_API_BASE_URL', DEFAULT_MOBILE_RENDER_URL);
+    window.localStorage.setItem('twd_api_base_url', DEFAULT_MOBILE_RENDER_URL);
+    return DEFAULT_MOBILE_RENDER_URL;
   }
 
   if (RETIRED_PREVIEW_HOSTS.some((host) => lower.includes(host))) {

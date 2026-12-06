@@ -443,11 +443,29 @@ function normalizeLoc(s: string) {
 }
 
 const DEFAULT_CENTRAL_API_URL = 'https://twd-8135.onrender.com';
+const DEFAULT_MOBILE_TERMINAL_URL = 'https://meterreader-tyy5.onrender.com';
 const LEGACY_SEED_READER_IDS = new Set(INITIAL_READERS.map(r => (r.id || '').toLowerCase()));
 
 function isRetiredCentralUrl(url: string): boolean {
   const lower = (url || '').toLowerCase();
   return lower.includes('twd-6pqd.onrender.com') || lower.includes('ui6fsepfskrowqsfycbac7-946013608969.asia-southeast1.run.app');
+}
+
+function isRetiredMobileUrl(url: string): boolean {
+  const lower = (url || '').toLowerCase();
+  return lower.includes('meterreader.onrender.com');
+}
+
+function getMobileTerminalUrl(): string {
+  const raw = (
+    process.env.MOBILE_TERMINAL_URL ||
+    process.env.VITE_MOBILE_TERMINAL_URL ||
+    DEFAULT_MOBILE_TERMINAL_URL
+  ).trim().replace(/\/+$/, '');
+  if (!raw || isRetiredMobileUrl(raw)) {
+    return DEFAULT_MOBILE_TERMINAL_URL;
+  }
+  return raw;
 }
 
 function getCentralApiUrl(): string {
@@ -913,7 +931,7 @@ function connectCentralWebSocket() {
       centralWsAttempts = 0;
       console.log(`[Central WS Bridge] Connected to ${wsUrl}`);
       try {
-        ws.send(JSON.stringify({ type: 'PING', payload: { client: 'mobile-terminal', url: process.env.MOBILE_TERMINAL_URL || process.env.VITE_MOBILE_TERMINAL_URL || 'https://meterreader.onrender.com' } }));
+        ws.send(JSON.stringify({ type: 'PING', payload: { client: 'mobile-terminal', url: getMobileTerminalUrl() } }));
       } catch {
         // ignore
       }
@@ -997,7 +1015,7 @@ app.get(['/api/health', '/health'], (req, res) => {
       centralWsConnected,
       centralWsUrl: getCentralWsUrl(),
       wsActiveConnections: activeClients.size,
-      mobileTerminalUrl: process.env.MOBILE_TERMINAL_URL || process.env.VITE_MOBILE_TERMINAL_URL || 'https://meterreader.onrender.com',
+      mobileTerminalUrl: getMobileTerminalUrl(),
       centralApiUrl: getCentralApiUrl(),
     });
   } catch (err: any) {

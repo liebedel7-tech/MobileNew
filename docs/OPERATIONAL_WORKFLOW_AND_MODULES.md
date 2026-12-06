@@ -88,7 +88,7 @@
 #### 10. System Connection Hub (`src/screens/SystemConnectionScreen.tsx`)
 * **Role**: Central Cloud Run interoperability bridge.
 * **Key Features**:
-  - Mobile Terminal URL: `https://meterreader.onrender.com`
+  - Mobile Terminal URL: `https://meterreader-tyy5.onrender.com`
   - Central System URL: `https://twd-8135.onrender.com`.
   - Health check verification probe (`GET /api/health`).
   - Real-time latency measurement in milliseconds.

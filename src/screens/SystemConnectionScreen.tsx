@@ -26,6 +26,7 @@ import { StaffUser, ActiveScreen, SyncState } from '../types';
 import { 
   TAGOLOAN_SYSTEM_BASE_URL, 
   DEFAULT_TAGOLOAN_CLOUD_URL,
+  DEFAULT_MOBILE_RENDER_URL,
   getSystemConnectionConfig, 
   saveSystemConnectionConfig, 
   probeSystemEndpoint, 
@@ -676,10 +677,10 @@ export const SystemConnectionScreen: React.FC<SystemConnectionScreenProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => handleSelectPreset('https://meterreader.onrender.com')}
+                onClick={() => handleSelectPreset(DEFAULT_MOBILE_RENDER_URL)}
                 className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-cyan-700/80 text-[10.5px] font-mono text-cyan-300 font-bold transition cursor-pointer"
               >
-                ● Mobile Render (meterreader)
+                ● Mobile Render (meterreader-tyy5)
               </button>
               <button
                 type="button"
