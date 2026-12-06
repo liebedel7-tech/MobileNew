@@ -482,6 +482,7 @@ export class SyncService {
 
               // Merge with local reading flags so consumers never lose track of present readings
               const localReadings = await DatabaseHelper.getAllReadings();
+              const currentMonthPrefix = new Date().toISOString().slice(0, 7);
               const sortedLocal = [...localReadings].sort((a, b) => {
                 const timeA = parseReadingTimestamp(a);
                 const timeB = parseReadingTimestamp(b);
@@ -491,6 +492,9 @@ export class SyncService {
 
               const enrichedConsumers: Consumer[] = issuedConsumers.map((c: Consumer) => {
                 const currentCycleReading = sortedLocal.find((r) => {
+                  if (r.approvalStatus === 'rejected' || r.status === 'REJECTED') return false;
+                  if (String(r.id || '').startsWith('READ-HIST-')) return false;
+
                   const matchesAccount =
                     r.consumerId === c.id ||
                     (Boolean(r.accountNumber) &&
@@ -503,10 +507,16 @@ export class SyncService {
                     r.status === 'PENDING_SYNC';
                   if (isPending) return true;
 
-                  if (c.isReadThisMonth && (r.status === 'APPROVED' || r.approvalStatus === 'approved')) {
+                  const isApproved = r.status === 'APPROVED' || r.approvalStatus === 'approved';
+                  if (!isApproved) return false;
+
+                  if (c.currentMonthReading?.id && r.id === c.currentMonthReading.id) {
                     return true;
                   }
-                  if (Number(r.currentReading) > Number(c.previousReading) && (r.status === 'APPROVED' || r.approvalStatus === 'approved')) {
+                  if (c.isReadThisMonth) {
+                    return true;
+                  }
+                  if (String(r.readingDate || '').startsWith(currentMonthPrefix)) {
                     return true;
                   }
                   return false;
@@ -561,34 +571,18 @@ export class SyncService {
                 routeConsumers.map((c) => (c.accountNumber || '').trim().toLowerCase()).filter(Boolean)
               );
 
-              for (const sr of sReadings) {
+              const scopedServerReadings = sReadings.filter((sr) => {
                 const srArea = sr.barangay || sr.route || '';
                 const accKey = (sr.accountNumber || '').trim().toLowerCase();
-                const inRoute = srArea
+                return srArea
                   ? isConsumerInAssignedAreas({ barangay: srArea, routeCode: sr.routeCode }, this.activeRoutes)
-                  : (accKey ? routeAccSet.has(accKey) : false);
-                if (!inRoute) continue;
+                  : accKey
+                  ? routeAccSet.has(accKey)
+                  : false;
+              });
 
-                const ap = String(sr.approvalStatus || '').trim().toLowerCase();
-                const st = String(sr.status || '').trim().toLowerCase();
-                if (ap === 'approved' || st === 'approved' || st === 'verified') {
-                  await DatabaseHelper.updateReadingApprovalStatus(sr.id || sr.accountNumber, 'approved', {
-                    accountNumber: sr.accountNumber,
-                    approvedBy: sr.approvedBy || 'Admin Supervisor',
-                    approvedAt: sr.approvedAt || sr.receivedAt || new Date().toISOString(),
-                    currentReading: sr.currentReading,
-                    previousReading: sr.previousReading,
-                    consumption: sr.consumption,
-                  });
-                } else if (ap === 'rejected' || st === 'rejected') {
-                  await DatabaseHelper.updateReadingApprovalStatus(sr.id || sr.accountNumber, 'rejected', {
-                    accountNumber: sr.accountNumber,
-                    currentReading: sr.currentReading,
-                    previousReading: sr.previousReading,
-                    consumption: sr.consumption,
-                    rejectionReason: sr.rejectionReason,
-                  });
-                }
+              if (scopedServerReadings.length > 0) {
+                await DatabaseHelper.reconcileCentralReadings(scopedServerReadings);
               }
             }
           }

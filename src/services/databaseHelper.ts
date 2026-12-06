@@ -227,23 +227,36 @@ export class DatabaseHelper {
       const nonRejectedReadings = accountReadings.filter(
         (r) => r.approvalStatus !== 'rejected' && r.status !== 'REJECTED'
       );
-      const latestReading = nonRejectedReadings[0] || accountReadings[0];
+      const nonSeedReadings = nonRejectedReadings.filter(
+        (r) => !String(r.id || '').startsWith('READ-HIST-')
+      );
+      const latestRealReading = nonSeedReadings[0];
+      const currentMonthPrefix = new Date().toISOString().slice(0, 7);
 
       // Determine whether this consumer has a reading for the active cycle:
       // 1. Any pending reading (pending_approval / PENDING_SYNC)
-      // 2. Consumer explicitly marked isReadThisMonth with a matching reading
-      // 3. A newer approved reading whose currentReading exceeds consumer.previousReading
-      const currentReading = nonRejectedReadings.find((r) => {
+      // 2. Reading explicitly referenced by consumer.currentMonthReading (non-historical)
+      // 3. Consumer marked isReadThisMonth with a non-historical approved reading
+      // 4. Non-historical approved reading from the current billing month (YYYY-MM)
+      // Never treat READ-HIST-* past-cycle seed rows as active current-month readings.
+      const currentReading = nonSeedReadings.find((r) => {
         const isPending =
           r.approvalStatus === 'pending_approval' ||
           r.status === 'PENDING_SYNC';
         if (isPending) return true;
 
-        if (consumer.isReadThisMonth && (r.status === 'APPROVED' || r.approvalStatus === 'approved')) {
+        const isApproved = r.status === 'APPROVED' || r.approvalStatus === 'approved';
+        if (!isApproved) return false;
+
+        if (consumer.currentMonthReading?.id && r.id === consumer.currentMonthReading.id) {
           return true;
         }
 
-        if (r.currentReading > Number(consumer.previousReading || 0) && (r.status === 'APPROVED' || r.approvalStatus === 'approved')) {
+        if (consumer.isReadThisMonth) {
+          return true;
+        }
+
+        if (String(r.readingDate || '').startsWith(currentMonthPrefix)) {
           return true;
         }
 
@@ -263,10 +276,10 @@ export class DatabaseHelper {
         };
       }
 
-      if (latestReading && latestReading.currentReading > Number(consumer.previousReading || 0)) {
+      if (latestRealReading && latestRealReading.currentReading > Number(consumer.previousReading || 0)) {
         return {
           ...consumer,
-          previousReading: latestReading.currentReading,
+          previousReading: latestRealReading.currentReading,
         };
       }
 
@@ -924,6 +937,14 @@ export class DatabaseHelper {
       currentReading?: number;
       previousReading?: number;
       consumption?: number;
+      readingDate?: string;
+      readingTime?: string;
+      readerId?: string;
+      readerName?: string;
+      meterNumber?: string;
+      barangay?: string;
+      routeCode?: string;
+      remarks?: string;
     }
   ): Promise<{ reading: MeterReading | null; consumer: Consumer | null }> {
     const db = await this.getDB();
@@ -941,7 +962,7 @@ export class DatabaseHelper {
 
       readingReq.onsuccess = () => {
         const allReadings: MeterReading[] = readingReq.result || [];
-        
+
         // Match ONLY the target reading — NEVER overwrite past cycle history rows!
         const exactIdMatch = cleanKey
           ? allReadings.find((r) => r.id && r.id.toLowerCase() === cleanKey)
@@ -970,24 +991,71 @@ export class DatabaseHelper {
             ? accountCandidates.find((r) => Number(r.currentReading) === Number(details.currentReading))
             : accountCandidates[0]);
 
-        const nowIso = details?.approvedAt || new Date().toISOString();
+        const nowIso = new Date().toISOString();
         const adminName = details?.approvedBy || 'Admin Supervisor';
+        const resolvedApprovedAt = details?.approvedAt || targetReading?.approvedAt || nowIso;
 
         if (targetReading) {
+          const isHistoricalSeed = String(targetReading.id || '').startsWith('READ-HIST-');
+          const resolvedPrev =
+            details?.previousReading !== undefined
+              ? Number(details.previousReading)
+              : Number(targetReading.previousReading ?? 0);
+          const resolvedCurr =
+            details?.currentReading !== undefined
+              ? Number(details.currentReading)
+              : Number(targetReading.currentReading ?? 0);
+          const resolvedCons =
+            details?.consumption !== undefined
+              ? Number(details.consumption)
+              : resolvedCurr >= resolvedPrev
+              ? resolvedCurr - resolvedPrev
+              : (100000 - resolvedPrev) + resolvedCurr <= 50000
+              ? (100000 - resolvedPrev) + resolvedCurr
+              : 0;
+
+          const hasCorruptedReaderName =
+            !targetReading.readerName ||
+            targetReading.readerName === 'Field Reader' ||
+            targetReading.readerName === 'Admin Supervisor' ||
+            targetReading.readerName === 'Admin Billing Supervisor' ||
+            targetReading.readerId === 'ADMIN_APPROVED';
+          const resolvedReaderName =
+            details?.readerName && hasCorruptedReaderName
+              ? details.readerName
+              : targetReading.readerName || details?.readerName || 'Field Reader';
+
           const updatedReading: MeterReading = {
             ...targetReading,
             approvalStatus,
             status: approvalStatus === 'approved' ? 'APPROVED' : 'REJECTED',
-            approvedAt: approvalStatus === 'approved' ? nowIso : targetReading.approvedAt,
+            approvedAt:
+              approvalStatus === 'approved'
+                ? targetReading.approvedAt || details?.approvedAt || nowIso
+                : targetReading.approvedAt,
             approvedBy: approvalStatus === 'approved' ? adminName : targetReading.approvedBy,
-            remarks: details?.rejectionReason || targetReading.remarks,
-            currentReading: details?.currentReading !== undefined ? details.currentReading : targetReading.currentReading,
-            previousReading: details?.previousReading !== undefined ? details.previousReading : targetReading.previousReading,
-            consumption: details?.consumption !== undefined ? details.consumption : targetReading.consumption,
+            remarks: details?.rejectionReason || details?.remarks || targetReading.remarks,
+            currentReading: resolvedCurr,
+            previousReading: resolvedPrev,
+            consumption: resolvedCons,
+            readingDate: targetReading.readingDate || details?.readingDate || resolvedApprovedAt.split('T')[0],
+            readerId:
+              hasCorruptedReaderName && details?.readerId
+                ? details.readerId
+                : targetReading.readerId || details?.readerId || 'FIELD_READER',
+            readerName: resolvedReaderName,
           };
 
           readingStore.put(updatedReading);
           matchedReading = updatedReading;
+
+          const newestAccountReading = accountCandidates.find(
+            (r) => r.approvalStatus !== 'rejected' && r.status !== 'REJECTED'
+          );
+          const isLatestForAccount =
+            !newestAccountReading ||
+            newestAccountReading.id === updatedReading.id ||
+            parseReadingTimestamp(updatedReading) >= parseReadingTimestamp(newestAccountReading);
 
           // Find linked consumer to save approved data & advance baseline
           const consumerReq = consumerStore.getAll();
@@ -1000,21 +1068,27 @@ export class DatabaseHelper {
                 (cleanKey && ((c.id && c.id.toLowerCase() === cleanKey) || (c.accountNumber && c.accountNumber.toLowerCase() === cleanKey)))
             ) || null;
 
-            if (matchedConsumer && matchedReading) {
+            if (matchedConsumer && matchedReading && isLatestForAccount) {
               const updatedConsumer: Consumer = {
                 ...matchedConsumer,
-                // Advance consumer baseline so next reading cycle uses this approved reading
-                previousReading: approvalStatus === 'approved' 
-                  ? matchedReading.currentReading 
-                  : matchedConsumer.previousReading,
-                previousConsumption: approvalStatus === 'approved' 
-                  ? matchedReading.consumption 
-                  : matchedConsumer.previousConsumption,
-                previousReadingDate: approvalStatus === 'approved' 
-                  ? (matchedReading.readingDate || nowIso.split('T')[0]) 
-                  : matchedConsumer.previousReadingDate,
-                isReadThisMonth: approvalStatus === 'approved',
-                currentMonthReading: matchedReading,
+                previousReading:
+                  approvalStatus === 'approved'
+                    ? matchedReading.currentReading
+                    : matchedConsumer.previousReading,
+                previousConsumption:
+                  approvalStatus === 'approved'
+                    ? matchedReading.consumption
+                    : matchedConsumer.previousConsumption,
+                previousReadingDate:
+                  approvalStatus === 'approved'
+                    ? matchedReading.readingDate || resolvedApprovedAt.split('T')[0]
+                    : matchedConsumer.previousReadingDate,
+                isReadThisMonth: isHistoricalSeed
+                  ? Boolean(matchedConsumer.isReadThisMonth)
+                  : approvalStatus === 'approved',
+                currentMonthReading: isHistoricalSeed
+                  ? matchedConsumer.currentMonthReading
+                  : matchedReading,
                 lastSyncDate: nowIso,
               };
 
@@ -1023,7 +1097,7 @@ export class DatabaseHelper {
             }
           };
         } else {
-          // If reading was not found directly in reading store, still check if consumer exists to update baseline
+          // Reading was not found in local IndexedDB — import with actual metadata and chained prior baseline
           const consumerReq = consumerStore.getAll();
           consumerReq.onsuccess = () => {
             const allConsumers: Consumer[] = consumerReq.result || [];
@@ -1034,36 +1108,65 @@ export class DatabaseHelper {
             ) || null;
 
             if (matchedConsumer && approvalStatus === 'approved' && details?.currentReading !== undefined) {
-              const prev = details.previousReading !== undefined ? details.previousReading : matchedConsumer.previousReading;
-              const curr = details.currentReading;
-              const cons = details.consumption !== undefined ? details.consumption : Math.max(0, curr - prev);
-              
+              const curr = Number(details.currentReading);
+              const priorNonRejected = accountCandidates.find(
+                (r) => r.approvalStatus !== 'rejected' && r.status !== 'REJECTED'
+              );
+              const priorVal = Number(priorNonRejected?.currentReading ?? 0);
+              const consumerBase = Number(matchedConsumer.previousReading ?? 0);
+
+              let prev =
+                details.previousReading !== undefined
+                  ? Number(details.previousReading)
+                  : consumerBase;
+              if (prev === 0 && priorVal > 0 && priorVal <= curr) {
+                prev = priorVal;
+              } else if (prev === 0 && consumerBase > 0 && consumerBase <= curr) {
+                prev = consumerBase;
+              }
+
+              const cons =
+                details.consumption !== undefined && prev === Number(details.previousReading ?? prev)
+                  ? Number(details.consumption)
+                  : curr >= prev
+                  ? curr - prev
+                  : (100000 - prev) + curr <= 50000
+                  ? (100000 - prev) + curr
+                  : 0;
+
               const syntheticId =
                 readingIdOrAccountNumber && cleanKey !== cleanAccount
                   ? readingIdOrAccountNumber
                   : `RDG-APP-${matchedConsumer.accountNumber.replace(/[^a-zA-Z0-9]/g, '')}-${curr}`;
 
-              const syntheticReading: MeterReading = {
+              const rDate = details.readingDate || resolvedApprovedAt.split('T')[0];
+              const isHistoricalSeed = String(syntheticId).startsWith('READ-HIST-');
+
+              const importedReading: MeterReading = {
                 id: syntheticId,
                 consumerId: matchedConsumer.id,
                 accountNumber: matchedConsumer.accountNumber,
                 consumerName: matchedConsumer.name,
-                meterSerial: matchedConsumer.meterSerial,
+                meterSerial: details.meterNumber || matchedConsumer.meterSerial || matchedConsumer.meterNumber,
+                meterNumber: details.meterNumber || matchedConsumer.meterNumber || matchedConsumer.meterSerial,
                 category: matchedConsumer.category,
-                barangay: matchedConsumer.barangay,
-                routeCode: matchedConsumer.routeCode,
+                barangay: details.barangay || matchedConsumer.barangay,
+                routeCode: details.routeCode || matchedConsumer.routeCode,
                 previousReading: prev,
                 currentReading: curr,
                 consumption: cons,
-                readingDate: nowIso.split('T')[0],
-                readingTime: new Date(nowIso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                readerId: 'ADMIN_APPROVED',
-                readerName: adminName,
+                readingDate: rDate,
+                readingTime:
+                  details.readingTime ||
+                  new Date(resolvedApprovedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                readerId: details.readerId || 'FIELD_READER',
+                readerName: details.readerName || 'Field Reader',
                 gpsCoordinates: matchedConsumer.gpsCoordinates || { lat: 8.5398, lng: 124.7523 },
                 meterCondition: 'NORMAL',
+                remarks: details.remarks,
                 approvalStatus: 'approved',
                 status: 'APPROVED',
-                approvedAt: nowIso,
+                approvedAt: details.approvedAt || (isHistoricalSeed ? `${rDate}T14:00:00Z` : nowIso),
                 approvedBy: adminName,
                 billCalculation: {
                   consumption: cons,
@@ -1078,27 +1181,33 @@ export class DatabaseHelper {
                   totalAmountDue: 0,
                   penaltyAfterDue: 0,
                   grossAmountAfterDue: 0,
-                  billingPeriod: nowIso.slice(0, 7),
+                  billingPeriod: rDate.slice(0, 7),
                   dueDate: '',
                   disconnectionDate: '',
                 },
               };
 
-              readingStore.put(syntheticReading);
-              matchedReading = syntheticReading;
+              readingStore.put(importedReading);
+              matchedReading = importedReading;
 
-              const updatedConsumer: Consumer = {
-                ...matchedConsumer,
-                previousReading: curr,
-                previousConsumption: cons,
-                previousReadingDate: nowIso.split('T')[0],
-                isReadThisMonth: true,
-                currentMonthReading: syntheticReading,
-                lastSyncDate: nowIso,
-              };
+              const isLatestForAccount =
+                !priorNonRejected ||
+                parseReadingTimestamp(importedReading) >= parseReadingTimestamp(priorNonRejected);
 
-              consumerStore.put(updatedConsumer);
-              matchedConsumer = updatedConsumer;
+              if (isLatestForAccount) {
+                const updatedConsumer: Consumer = {
+                  ...matchedConsumer,
+                  previousReading: curr,
+                  previousConsumption: cons,
+                  previousReadingDate: rDate,
+                  isReadThisMonth: isHistoricalSeed ? Boolean(matchedConsumer.isReadThisMonth) : true,
+                  currentMonthReading: isHistoricalSeed ? matchedConsumer.currentMonthReading : importedReading,
+                  lastSyncDate: nowIso,
+                };
+
+                consumerStore.put(updatedConsumer);
+                matchedConsumer = updatedConsumer;
+              }
             }
           };
         }
@@ -1106,6 +1215,305 @@ export class DatabaseHelper {
 
       tx.oncomplete = () => resolve({ reading: matchedReading, consumer: matchedConsumer });
       tx.onerror = () => reject(tx.error || new Error('Transaction error while updating reading approval status'));
+    });
+  }
+
+  /**
+   * Reconciles readings pulled from Central Server into local IndexedDB cleanly:
+   * - Imports missing Central readings with their real readingDate, readerName, and historical timestamps (never stamping today's date onto old readings).
+   * - Transitions matching local pending readings when Central approves/rejects them.
+   * - Preserves chronological order and never downgrades a consumer's baseline to an older 00000 historical cycle.
+   */
+  static async reconcileCentralReadings(serverReadings: any[]): Promise<void> {
+    if (!Array.isArray(serverReadings) || serverReadings.length === 0) return;
+    const db = await this.getDB();
+
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(['readings', 'consumers'], 'readwrite');
+        const readingStore = tx.objectStore('readings');
+        const consumerStore = tx.objectStore('consumers');
+
+        const rReq = readingStore.getAll();
+        const cReq = consumerStore.getAll();
+        let allReadings: MeterReading[] | null = null;
+        let allConsumers: Consumer[] | null = null;
+
+        const processIfReady = () => {
+          if (!allReadings || !allConsumers) return;
+
+          const byId = new Map<string, MeterReading>();
+          for (const lr of allReadings) {
+            if (lr.id) byId.set(lr.id.toLowerCase(), lr);
+          }
+
+          const consumerByAcc = new Map<string, Consumer>();
+          for (const c of allConsumers) {
+            if (c.accountNumber) consumerByAcc.set(c.accountNumber.trim().toLowerCase(), c);
+          }
+
+          const currentMonthPrefix = new Date().toISOString().slice(0, 7);
+          const touchedConsumers = new Set<string>();
+
+          for (const sr of serverReadings) {
+            if (!sr) continue;
+            const srAcc = String(sr.accountNumber || sr.consumerAccountNumber || '').trim();
+            const accKey = srAcc.toLowerCase();
+            if (!accKey) continue;
+
+            const srId = String(sr.id || '').trim();
+            const srCurr = Number(sr.currentReading ?? sr.presentReading ?? sr.readingValue ?? 0);
+            const srPrev = Number(sr.previousReading ?? 0);
+            const srCons =
+              sr.consumption !== undefined
+                ? Number(sr.consumption)
+                : srCurr >= srPrev
+                ? srCurr - srPrev
+                : (100000 - srPrev) + srCurr <= 50000
+                ? (100000 - srPrev) + srCurr
+                : 0;
+            const srDate = String(sr.readingDate || '').trim() || (sr.submittedAt ? String(sr.submittedAt).split('T')[0] : new Date().toISOString().split('T')[0]);
+
+            const rawAp = String(sr.approvalStatus || '').trim().toLowerCase();
+            const rawSt = String(sr.status || '').trim().toLowerCase();
+            const isApproved = rawAp === 'approved' || rawSt === 'approved' || rawSt === 'verified';
+            const isRejected = rawAp === 'rejected' || rawSt === 'rejected';
+            const resolvedApproval: 'pending_approval' | 'approved' | 'rejected' = isApproved
+              ? 'approved'
+              : isRejected
+              ? 'rejected'
+              : 'pending_approval';
+            const resolvedStatus: MeterReading['status'] = isApproved
+              ? 'APPROVED'
+              : isRejected
+              ? 'REJECTED'
+              : 'SYNCED';
+
+            // 1. Find existing local match (by ID, or same account + readingValue + date, or pending matching value)
+            let localMatch = srId ? byId.get(srId.toLowerCase()) : undefined;
+            if (!localMatch) {
+              localMatch = allReadings.find((lr) => {
+                if ((lr.accountNumber || '').trim().toLowerCase() !== accKey) return false;
+                if (Number(lr.currentReading) !== srCurr) return false;
+                const lrPending = lr.approvalStatus === 'pending_approval' || lr.status === 'PENDING_SYNC';
+                return lrPending || lr.readingDate === srDate;
+              });
+            }
+
+            const linkedConsumer = consumerByAcc.get(accKey);
+
+            const srTime =
+              String(sr.readingTime || sr.time || '').trim() ||
+              (sr.submittedAt
+                ? new Date(sr.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : sr.createdAt
+                ? new Date(sr.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : '09:30 AM');
+            const srReaderName = String(sr.readerName || sr.meterReaderName || '').trim();
+            const srReaderId = String(sr.readerId || '').trim();
+
+            if (localMatch) {
+              const isHist = srId.startsWith('READ-HIST-');
+              const wasPending = localMatch.approvalStatus === 'pending_approval' || localMatch.status === 'PENDING_SYNC';
+              const statusChanged =
+                (isApproved && localMatch.approvalStatus !== 'approved') ||
+                (isRejected && localMatch.approvalStatus !== 'rejected');
+              const valuesChanged =
+                Number(localMatch.previousReading) !== srPrev ||
+                Number(localMatch.currentReading) !== srCurr ||
+                Number(localMatch.consumption) !== srCons ||
+                (srDate && localMatch.readingDate !== srDate);
+              const nextName = linkedConsumer?.name || sr.consumerName || localMatch.consumerName;
+
+              const isCorruptedLocalReader =
+                !localMatch.readerName ||
+                localMatch.readerName === 'Field Reader' ||
+                localMatch.readerName === 'Admin Supervisor' ||
+                localMatch.readerName === 'Admin Billing Supervisor' ||
+                localMatch.readerId === 'ADMIN_APPROVED';
+              const nextReaderName =
+                srReaderName && srReaderName !== 'Field Reader'
+                  ? srReaderName
+                  : isCorruptedLocalReader
+                  ? 'Field Reader'
+                  : localMatch.readerName;
+              const nextReaderId =
+                srReaderId && srReaderId !== 'ADMIN_APPROVED'
+                  ? srReaderId
+                  : localMatch.readerId === 'ADMIN_APPROVED'
+                  ? 'FIELD_READER'
+                  : localMatch.readerId;
+              const nextApprovedBy = isApproved
+                ? (sr.approvedBy || localMatch.approvedBy || 'Admin Supervisor')
+                : localMatch.approvedBy;
+              const replaceSyntheticId =
+                Boolean(srId) &&
+                localMatch.id !== srId &&
+                String(localMatch.id || '').startsWith('RDG-APP-');
+              const metadataChanged =
+                localMatch.consumerName !== nextName ||
+                localMatch.readerName !== nextReaderName ||
+                localMatch.approvedBy !== nextApprovedBy ||
+                replaceSyntheticId;
+
+              // Do not overwrite locally queued non-synced value or churn identical already-synced records
+              if (wasPending && resolvedApproval === 'pending_approval') continue;
+              if (!statusChanged && !valuesChanged && !metadataChanged) {
+                continue;
+              }
+
+              if (replaceSyntheticId) {
+                readingStore.delete(localMatch.id);
+                byId.delete(localMatch.id.toLowerCase());
+              }
+
+              const updated: MeterReading = {
+                ...localMatch,
+                id: replaceSyntheticId ? srId : localMatch.id,
+                consumerName: nextName,
+                previousReading: srPrev,
+                currentReading: srCurr,
+                consumption: srCons,
+                readingDate: srDate || localMatch.readingDate,
+                readingTime: (isCorruptedLocalReader || !localMatch.readingTime) && srTime ? srTime : localMatch.readingTime,
+                readerId: nextReaderId,
+                readerName: nextReaderName,
+                approvalStatus: resolvedApproval,
+                status: resolvedStatus,
+                approvedBy: nextApprovedBy,
+                approvedAt: isApproved
+                  ? (sr.approvedAt || localMatch.approvedAt || (srDate ? `${srDate}T14:00:00Z` : undefined))
+                  : localMatch.approvedAt,
+                remarks: sr.rejectionReason || sr.remarks || sr.notes || localMatch.remarks,
+                billCalculation: localMatch.billCalculation
+                  ? { ...localMatch.billCalculation, consumption: srCons }
+                  : localMatch.billCalculation,
+              };
+              readingStore.put(updated);
+              if (updated.id) byId.set(updated.id.toLowerCase(), updated);
+              const idxInAll = allReadings.findIndex((r) => r.id === localMatch!.id || r.id === updated.id);
+              if (idxInAll >= 0) allReadings[idxInAll] = updated;
+              if (!isHist || valuesChanged || metadataChanged) {
+                touchedConsumers.add(accKey);
+              }
+            } else if (srId) {
+              // Import missing reading from Central with its authentic metadata & timestamp
+              const isHist = srId.startsWith('READ-HIST-');
+              const imported: MeterReading = {
+                id: srId,
+                consumerId: sr.consumerId || linkedConsumer?.id || `WDT-ACC-${srAcc.replace(/[^a-zA-Z0-9]/g, '')}`,
+                accountNumber: srAcc,
+                consumerName: linkedConsumer?.name || sr.consumerName || 'Account Holder',
+                meterSerial: sr.meterSerial || sr.meterNumber || linkedConsumer?.meterSerial || 'TAG-N/A',
+                meterNumber: sr.meterNumber || sr.meterSerial || linkedConsumer?.meterNumber || 'TAG-N/A',
+                category: sr.category || linkedConsumer?.category || 'Residential',
+                barangay: sr.barangay || sr.route || linkedConsumer?.barangay || 'Poblacion',
+                routeCode: sr.routeCode || linkedConsumer?.routeCode || 'RT-POB-01',
+                previousReading: srPrev,
+                currentReading: srCurr,
+                consumption: srCons,
+                readingDate: srDate,
+                readingTime: srTime,
+                readerId: srReaderId || 'RDR-001',
+                readerName: srReaderName || 'Field Reader',
+                gpsCoordinates: linkedConsumer?.gpsCoordinates || { lat: 8.5398, lng: 124.7523 },
+                photoUrl: sr.photoUrl || undefined,
+                meterCondition: sr.meterCondition || 'NORMAL',
+                remarks: sr.remarks || sr.notes,
+                status: resolvedStatus,
+                approvalStatus: resolvedApproval,
+                approvedBy: isApproved ? (sr.approvedBy || 'Admin Billing Supervisor') : undefined,
+                approvedAt: isApproved
+                  ? (sr.approvedAt || `${srDate}T14:00:00Z`)
+                  : undefined,
+                billCalculation: sr.billCalculation || {
+                  consumption: srCons,
+                  minimumCharge: 0,
+                  commodityCharge: 0,
+                  breakdown: [],
+                  subTotal: 0,
+                  environmentalFee: 0,
+                  franchiseTax: 0,
+                  maintenanceFee: 10,
+                  seniorDiscount: 0,
+                  totalAmountDue: 0,
+                  penaltyAfterDue: 0,
+                  grossAmountAfterDue: 0,
+                  billingPeriod: srDate.slice(0, 7),
+                  dueDate: '',
+                  disconnectionDate: '',
+                },
+              };
+              readingStore.put(imported);
+              byId.set(srId.toLowerCase(), imported);
+              allReadings.push(imported);
+              if (!isHist) {
+                touchedConsumers.add(accKey);
+              }
+            }
+          }
+
+          // Re-sync consumer baselines only for accounts with non-historical or corrected updates
+          for (const accKey of touchedConsumers) {
+            const consumer = consumerByAcc.get(accKey);
+            if (!consumer) continue;
+
+            const accReadings = allReadings
+              .filter((r) => (r.accountNumber || '').trim().toLowerCase() === accKey && r.approvalStatus !== 'rejected' && r.status !== 'REJECTED')
+              .sort((a, b) => parseReadingTimestamp(b) - parseReadingTimestamp(a));
+
+            const nonSeedAccReadings = accReadings.filter(
+              (r) => !String(r.id || '').startsWith('READ-HIST-')
+            );
+
+            const latestNonSeedApproved = nonSeedAccReadings.find(
+              (r) => r.approvalStatus === 'approved' || r.status === 'APPROVED'
+            );
+
+            const currentCycleReading = nonSeedAccReadings.find((r) => {
+              return (
+                r.approvalStatus === 'pending_approval' ||
+                r.status === 'PENDING_SYNC' ||
+                String(r.readingDate || '').startsWith(currentMonthPrefix) ||
+                consumer.currentMonthReading?.id === r.id
+              );
+            });
+
+            const prevFromSeedWasHist = String(consumer.currentMonthReading?.id || '').startsWith('READ-HIST-');
+            const updatedConsumer: Consumer = {
+              ...consumer,
+              previousReading: latestNonSeedApproved
+                ? Math.max(Number(consumer.previousReading || 0), Number(latestNonSeedApproved.currentReading || 0))
+                : Number(consumer.previousReading || 0),
+              isReadThisMonth: currentCycleReading
+                ? true
+                : prevFromSeedWasHist
+                ? false
+                : Boolean(consumer.isReadThisMonth),
+              currentMonthReading: currentCycleReading
+                ? currentCycleReading
+                : prevFromSeedWasHist
+                ? undefined
+                : consumer.currentMonthReading,
+            };
+            consumerStore.put(updatedConsumer);
+          }
+        };
+
+        rReq.onsuccess = () => {
+          allReadings = rReq.result || [];
+          processIfReady();
+        };
+        cReq.onsuccess = () => {
+          allConsumers = cReq.result || [];
+          processIfReady();
+        };
+
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
     });
   }
 
@@ -1312,12 +1720,153 @@ export class DatabaseHelper {
   // Initial Seed Consumers for Tagoloan Water District (WDT), Misamis Oriental (All Barangays)
   private static DEFAULT_SEED_CONSUMERS: Consumer[] = [...(FULL_SEED_CONSUMERS as unknown as Consumer[])];
 
+  // One-time IndexedDB cleanup for legacy fake seed readings (00080->00095 / 00063->00080 / 00044->00063)
+  // and bogus RDG-APP-*-0 duplicates without touching genuine field reader submissions.
+  static async cleanLegacyFakeSeedDataOnce(): Promise<void> {
+    const MIGRATION_KEY = 'migration_v4_clean_fake_seed_and_admin_artifacts';
+    const alreadyDone = await this.getItem<boolean>(MIGRATION_KEY, false);
+    if (alreadyDone) return;
+
+    const db = await this.getDB();
+    const zeroBaselineAccs = new Set<string>(
+      this.DEFAULT_SEED_CONSUMERS
+        .filter((c) => Number(c.previousReading || 0) === 0 && Boolean(c.accountNumber))
+        .map((c) => c.accountNumber.trim().toLowerCase())
+    );
+
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(['readings', 'consumers', 'keyval'], 'readwrite');
+        const readingStore = tx.objectStore('readings');
+        const consumerStore = tx.objectStore('consumers');
+        const keyvalStore = tx.objectStore('keyval');
+
+        const rReq = readingStore.getAll();
+        const cReq = consumerStore.getAll();
+        let allReadings: MeterReading[] | null = null;
+        let allConsumers: Consumer[] | null = null;
+
+        const runCleanup = () => {
+          if (!allReadings || !allConsumers) return;
+          const removedIds = new Set<string>();
+          const remainingReadings: MeterReading[] = [];
+          const currentMonthPrefix = new Date().toISOString().slice(0, 7);
+
+          for (const r of allReadings) {
+            const rId = String(r.id || '');
+            const accKey = (r.accountNumber || '').trim().toLowerCase();
+            const prev = Number(r.previousReading ?? 0);
+            const curr = Number(r.currentReading ?? 0);
+            const cons = Number(r.consumption ?? 0);
+            const isKnownFakeSeedPair =
+              (prev === 80 && curr === 95) ||
+              (prev === 63 && curr === 80) ||
+              (prev === 44 && curr === 63) ||
+              (prev === 25 && curr === 44);
+            const hasSeedOrAdminBillingStamp =
+              r.approvedBy === 'Admin Billing Supervisor' ||
+              r.readerName === 'Admin Billing Supervisor' ||
+              r.readerName === 'Senior Field Reader' ||
+              r.readerName === 'Field Inspector' ||
+              r.readerId === 'ADMIN_APPROVED';
+
+            const isFakeSeedHistPair =
+              rId.startsWith('READ-HIST-') &&
+              ((isKnownFakeSeedPair && (zeroBaselineAccs.has(accKey) || hasSeedOrAdminBillingStamp)) ||
+                (zeroBaselineAccs.has(accKey) && (r.readerName === 'Senior Field Reader' || r.readerName === 'Field Inspector')));
+
+            const isBogusZeroApp =
+              rId.startsWith('RDG-APP-') &&
+              ((prev === 0 && curr === 0 && cons === 0) ||
+                (isKnownFakeSeedPair && hasSeedOrAdminBillingStamp));
+
+            if (isFakeSeedHistPair || isBogusZeroApp) {
+              readingStore.delete(r.id);
+              removedIds.add(rId);
+            } else {
+              remainingReadings.push(r);
+            }
+          }
+
+          for (const c of allConsumers) {
+            const accKey = (c.accountNumber || '').trim().toLowerCase();
+            const isZeroSeed = zeroBaselineAccs.has(accKey);
+            const currReadingId = String(c.currentMonthReading?.id || '');
+            const hadBadCurrReading =
+              Boolean(currReadingId) &&
+              (removedIds.has(currReadingId) || currReadingId.startsWith('READ-HIST-'));
+
+            const accRealReadings = remainingReadings
+              .filter(
+                (r) =>
+                  ((r.accountNumber || '').trim().toLowerCase() === accKey || (c.id && r.consumerId === c.id)) &&
+                  r.approvalStatus !== 'rejected' &&
+                  r.status !== 'REJECTED' &&
+                  !String(r.id || '').startsWith('READ-HIST-')
+              )
+              .sort((a, b) => parseReadingTimestamp(b) - parseReadingTimestamp(a));
+
+            const latestRealApproved = accRealReadings.find(
+              (r) => r.approvalStatus === 'approved' || r.status === 'APPROVED'
+            );
+
+            const realCurrentCycle = accRealReadings.find(
+              (r) =>
+                r.approvalStatus === 'pending_approval' ||
+                r.status === 'PENDING_SYNC' ||
+                String(r.readingDate || '').startsWith(currentMonthPrefix) ||
+                (currReadingId && !removedIds.has(currReadingId) && r.id === currReadingId)
+            );
+
+            const hasFakeSeedBaseline =
+              isZeroSeed &&
+              !latestRealApproved &&
+              Number(c.previousReading || 0) > 0 &&
+              (Number(c.previousReading) === 95 || Number(c.previousReading) === 80 || Number(c.previousReading) === 63);
+
+            if (hadBadCurrReading || hasFakeSeedBaseline || (c.isReadThisMonth && !realCurrentCycle)) {
+              const nextPrev = latestRealApproved
+                ? Math.max(isZeroSeed ? 0 : Number(c.previousReading || 0), Number(latestRealApproved.currentReading || 0))
+                : isZeroSeed
+                ? 0
+                : Number(c.previousReading || 0);
+
+              consumerStore.put({
+                ...c,
+                previousReading: nextPrev,
+                isReadThisMonth: Boolean(realCurrentCycle),
+                currentMonthReading: realCurrentCycle,
+              });
+            }
+          }
+
+          keyvalStore.put({ key: MIGRATION_KEY, value: true });
+        };
+
+        rReq.onsuccess = () => {
+          allReadings = rReq.result || [];
+          runCleanup();
+        };
+        cReq.onsuccess = () => {
+          allConsumers = cReq.result || [];
+          runCleanup();
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+
   // Initialize Database Helper and synchronize real consumers strictly for active reader routes
   static async init(
     routes?: string[] | string | null,
     reader?: { id?: string; username?: string } | null
   ): Promise<void> {
     try {
+      await this.cleanLegacyFakeSeedDataOnce();
+
       const existing = await this.getAllConsumers();
       const needsFullSync = !existing || existing.length < 30;
 

@@ -706,6 +706,42 @@ async function syncConsumersFromCentral(force = false): Promise<boolean> {
 let lastCentralReadingsSyncAt = 0;
 let inFlightCentralReadingsSync: Promise<boolean> | null = null;
 
+function resolveReadingApprovalStatus(r: any): 'approved' | 'rejected' | 'pending_approval' {
+  const ap = String(r?.approvalStatus || '').trim().toLowerCase();
+  const st = String(r?.status || '').trim().toLowerCase();
+  if (ap === 'approved' || st === 'approved' || st === 'verified') return 'approved';
+  if (ap === 'rejected' || st === 'rejected') return 'rejected';
+  return 'pending_approval';
+}
+
+function normalizeCentralReadingRecord(sr: any) {
+  const approvalStatus = resolveReadingApprovalStatus(sr);
+  const curr = Number(sr?.currentReading ?? sr?.presentReading ?? sr?.readingValue ?? 0);
+  const prev = Number(sr?.previousReading ?? 0);
+  const cons =
+    sr?.consumption !== undefined
+      ? Number(sr.consumption)
+      : curr >= prev
+      ? curr - prev
+      : (100000 - prev) + curr <= 50000
+      ? (100000 - prev) + curr
+      : 0;
+  return {
+    ...sr,
+    previousReading: prev,
+    presentReading: curr,
+    currentReading: curr,
+    consumption: cons,
+    approvalStatus,
+    status:
+      approvalStatus === 'approved'
+        ? 'APPROVED'
+        : approvalStatus === 'rejected'
+        ? 'REJECTED'
+        : sr?.status || 'PENDING_APPROVAL',
+  };
+}
+
 async function syncReadingsFromCentral(force = false): Promise<boolean> {
   if (isCentralSyncDisabled()) return false;
   const centralUrl = getCentralApiUrl();
@@ -736,7 +772,8 @@ async function syncReadingsFromCentral(force = false): Promise<boolean> {
         return false;
       }
 
-      for (const sr of list) {
+      for (const rawSr of list) {
+        const sr = normalizeCentralReadingRecord(rawSr);
         const srId = String(sr.id || '').trim();
         const idx = serverReadings.findIndex(ex => srId && ex.id === srId);
         if (idx >= 0) {
@@ -3249,7 +3286,7 @@ app.get(['/api/readings', '/readings'], async (req, res) => {
   }
 
   if (approvalStatus && typeof approvalStatus === 'string' && approvalStatus !== 'all') {
-    list = list.filter((r: any) => (r.approvalStatus || 'pending_approval') === approvalStatus);
+    list = list.filter((r: any) => resolveReadingApprovalStatus(r) === approvalStatus);
   }
 
   if (status && typeof status === 'string' && status.toLowerCase() !== 'all') {
@@ -3273,7 +3310,7 @@ app.get(['/api/readings', '/readings'], async (req, res) => {
 
 app.get(['/api/readings/pending', '/readings/pending'], (req, res) => {
   const pendingReadings = serverReadings.filter(
-    (r: any) => r.approvalStatus === 'pending_approval' || (!r.approvalStatus && r.status !== 'SYNCED')
+    (r: any) => resolveReadingApprovalStatus(r) === 'pending_approval' && r.status !== 'SYNCED'
   );
 
   res.json({

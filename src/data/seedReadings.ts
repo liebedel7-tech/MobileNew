@@ -19,21 +19,22 @@ export function generateSeedHistoricalReadings(): MeterReading[] {
     }
 
     const baseline = Number(consumer.previousReading || 0);
+    // Do not fabricate fake historical meter readings (e.g. 00080->00095 / 00044->00063)
+    // for accounts with a zero starting baseline.
+    if (baseline <= 0) {
+      return;
+    }
+
     const avg = Number(consumer.averageConsumption || 16);
     const category = (consumer.category || 'Residential') as ConsumerCategory;
     const barangay = consumer.barangay || 'Poblacion';
     const routeCode = consumer.routeCode || 'RT-01';
 
     // Cycle 1: October 2026 (The immediate previous baseline)
-    const cons1 = Number(consumer.previousConsumption || Math.max(10, avg));
-    // If consumer initial index is 0, give realistic meter readings (prev = 100, curr = 100 + cons1)
-    // so PREVIOUS and PRESENT are not both 00000 cu.m. when consumption is +19 cu.m.
-    let curr1 = baseline;
-    let prev1 = Math.max(0, curr1 - cons1);
-    if (baseline === 0) {
-      prev1 = 80;
-      curr1 = prev1 + cons1;
-    }
+    const targetCons1 = Number(consumer.previousConsumption || Math.max(10, avg));
+    const curr1 = baseline;
+    const prev1 = Math.max(0, curr1 - targetCons1);
+    const cons1 = Math.max(0, curr1 - prev1);
     const date1 = '2026-10-25';
     const bill1 = CalculationService.calculateWaterBill(category, prev1, curr1, date1);
 
@@ -64,10 +65,15 @@ export function generateSeedHistoricalReadings(): MeterReading[] {
       gpsCoordinates: consumer.gpsCoordinates,
     });
 
+    if (prev1 <= 0) {
+      return;
+    }
+
     // Cycle 2: September 2026
-    const cons2 = Math.max(8, Math.round(avg * 0.95));
+    const targetCons2 = Math.max(8, Math.round(avg * 0.95));
     const curr2 = prev1;
-    const prev2 = Math.max(0, curr2 - cons2);
+    const prev2 = Math.max(0, curr2 - targetCons2);
+    const cons2 = Math.max(0, curr2 - prev2);
     const date2 = '2026-09-24';
     const bill2 = CalculationService.calculateWaterBill(category, prev2, curr2, date2);
 
@@ -98,10 +104,15 @@ export function generateSeedHistoricalReadings(): MeterReading[] {
       gpsCoordinates: consumer.gpsCoordinates,
     });
 
+    if (prev2 <= 0) {
+      return;
+    }
+
     // Cycle 3: August 2026
-    const cons3 = Math.max(8, Math.round(avg * 1.05));
+    const targetCons3 = Math.max(8, Math.round(avg * 1.05));
     const curr3 = prev2;
-    const prev3 = Math.max(0, curr3 - cons3);
+    const prev3 = Math.max(0, curr3 - targetCons3);
+    const cons3 = Math.max(0, curr3 - prev3);
     const date3 = '2026-08-25';
     const bill3 = CalculationService.calculateWaterBill(category, prev3, curr3, date3);
 

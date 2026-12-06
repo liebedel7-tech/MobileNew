@@ -1,5 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { List, useDynamicRowHeight, type RowComponentProps } from 'react-window';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Search,
   MapPin,
@@ -40,7 +39,18 @@ const ConsumerDirectoryCard: React.FC<ConsumerCardProps> = React.memo(
     const isDisconnected = isConsumerDisconnected(consumer);
     const deactivationReason = getConsumerDeactivationReason(consumer);
 
-    const activeReading = latestReading || consumer.currentMonthReading;
+    const isLatestCurrentCycle = Boolean(
+      latestReading &&
+        (consumer.isReadThisMonth ||
+          latestReading.approvalStatus === 'pending_approval' ||
+          latestReading.status === 'PENDING_SYNC' ||
+          consumer.currentMonthReading?.id === latestReading.id)
+    );
+
+    const activeReading =
+      consumer.currentMonthReading && latestReading && consumer.currentMonthReading.id === latestReading.id
+        ? latestReading
+        : consumer.currentMonthReading || (isLatestCurrentCycle ? latestReading : undefined);
     const hasRecordedReading = Boolean(activeReading || consumer.isReadThisMonth);
 
     const displayedPreviousReading =
@@ -49,18 +59,20 @@ const ConsumerDirectoryCard: React.FC<ConsumerCardProps> = React.memo(
         : consumer.previousReading;
 
     const isApproved =
-      activeReading?.approvalStatus === 'approved' ||
-      activeReading?.status === 'APPROVED';
+      Boolean(activeReading) &&
+      (activeReading?.approvalStatus === 'approved' ||
+        activeReading?.status === 'APPROVED');
     const isRejected =
-      activeReading?.approvalStatus === 'rejected' ||
-      activeReading?.status === 'REJECTED';
+      Boolean(activeReading) &&
+      (activeReading?.approvalStatus === 'rejected' ||
+        activeReading?.status === 'REJECTED');
     const isPendingApproval = hasRecordedReading && !isApproved && !isRejected;
 
     return (
       <div
         role="button"
         tabIndex={0}
-        className={`consumer-card bg-slate-900 border rounded-2xl p-4 space-y-3 transition cursor-pointer active:scale-[0.99] ${
+        className={`consumer-card bg-slate-900 border rounded-2xl p-4 space-y-3 transition-colors cursor-pointer ${
           !isReadyForReading
             ? 'border-rose-900/60 bg-slate-900/70 hover:border-rose-700/70'
             : 'border-slate-800/90 hover:border-sky-500/70'
@@ -233,42 +245,6 @@ const ConsumerDirectoryCard: React.FC<ConsumerCardProps> = React.memo(
 
 ConsumerDirectoryCard.displayName = 'ConsumerDirectoryCard';
 
-interface ConsumerRowCustomProps {
-  consumers: Consumer[];
-  readingSummaryMap: Map<string, { count: number; latest?: MeterReading }>;
-  onSelectConsumer: (consumer: Consumer) => void;
-  onStartReading: (consumer: Consumer) => void;
-}
-
-const ConsumerDirectoryRow = ({
-  ariaAttributes,
-  index,
-  style,
-  consumers,
-  readingSummaryMap,
-  onSelectConsumer,
-  onStartReading,
-}: RowComponentProps<ConsumerRowCustomProps>) => {
-  const consumer = consumers[index];
-  if (!consumer) return null;
-
-  const accKey = (consumer.accountNumber || '').trim().toLowerCase();
-  const idKey = (consumer.id || '').trim().toLowerCase();
-  const summary = readingSummaryMap.get(accKey) || readingSummaryMap.get(idKey);
-
-  return (
-    <div {...ariaAttributes} style={style} className="pb-3">
-      <ConsumerDirectoryCard
-        consumer={consumer}
-        readingCount={summary?.count || 0}
-        latestReading={summary?.latest}
-        onSelectConsumer={onSelectConsumer}
-        onStartReading={onStartReading}
-      />
-    </div>
-  );
-};
-
 interface ConsumersScreenProps {
   consumers: Consumer[];
   allRouteConsumers?: Consumer[];
@@ -292,29 +268,6 @@ export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
   const [selectedBarangay, setSelectedBarangay] = useState('ALL');
   const [filterStatus, setFilterStatus] = useState<'READY' | 'UNREAD' | 'READ'>('READY');
   const [fallbackAllConsumers, setFallbackAllConsumers] = useState<Consumer[]>([]);
-  const listViewportRef = React.useRef<HTMLDivElement | null>(null);
-  const [listHeight, setListHeight] = useState<number>(460);
-
-  useEffect(() => {
-    const el = listViewportRef.current;
-    if (!el) return;
-
-    const updateHeight = () => {
-      const next = Math.floor(el.clientHeight);
-      if (next > 80) {
-        setListHeight((prev) => (prev !== next ? next : prev));
-      }
-    };
-
-    updateHeight();
-    if (typeof ResizeObserver !== 'undefined') {
-      const observer = new ResizeObserver(updateHeight);
-      observer.observe(el);
-      return () => observer.disconnect();
-    }
-    window.addEventListener('resize', updateHeight);
-    return () => window.removeEventListener('resize', updateHeight);
-  }, []);
 
   const readerRoutes = useMemo(() => extractReaderRoutes(currentUser), [currentUser]);
 
@@ -459,27 +412,6 @@ export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
     return filteredConsumers.filter((c) => !isValidatedForFieldReading(c)).length;
   }, [filteredConsumers, trimmedQuery]);
 
-  // Keep a stable measurement key so changing filters or search terms doesn't discard row heights
-  const dynamicRowHeight = useDynamicRowHeight({
-    defaultRowHeight: 210,
-    key: 'consumers-directory-v2',
-  });
-
-  const getConsumerRowKey = useCallback(
-    (index: number, data: ConsumerRowCustomProps) => data.consumers[index]?.id ?? index,
-    []
-  );
-
-  const consumerRowProps = useMemo<ConsumerRowCustomProps>(
-    () => ({
-      consumers: filteredConsumers,
-      readingSummaryMap,
-      onSelectConsumer,
-      onStartReading,
-    }),
-    [filteredConsumers, readingSummaryMap, onSelectConsumer, onStartReading]
-  );
-
   return (
     <div className="h-full min-h-0 flex flex-col max-w-4xl mx-auto w-full px-3.5 sm:px-5 pt-3.5">
       {/* Pinned Search & Filter Controls (never reflows or overlaps list) */}
@@ -610,6 +542,10 @@ export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
           ) : null}
         </div>
 
+      </div>
+
+      {/* Native Flow Scroll Viewport (zero absolute-position height jumps or keyboard shifts) */}
+      <div className="flex-1 min-h-0 overflow-y-auto twd-scroll-area overscroll-contain pt-3 pb-6 space-y-3 [overflow-anchor:auto]">
         {blockedSearchMatchCount > 0 && (
           <div className="bg-rose-950/40 border border-rose-900/60 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs text-rose-200">
             <span className="flex items-center gap-1.5 min-w-0 truncate">
@@ -627,10 +563,7 @@ export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
             </button>
           </div>
         )}
-      </div>
 
-      {/* Virtualized Scroll Viewport (locked height avoids container resize shifts) */}
-      <div ref={listViewportRef} className="flex-1 min-h-0 pt-3">
         {filteredConsumers.length === 0 ? (
           <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-8 text-center text-slate-400 space-y-3">
             <AlertCircle className="w-8 h-8 mx-auto text-slate-500" />
@@ -654,17 +587,22 @@ export const ConsumersScreen: React.FC<ConsumersScreenProps> = ({
             )}
           </div>
         ) : (
-          <List
-            rowComponent={ConsumerDirectoryRow}
-            rowCount={filteredConsumers.length}
-            rowHeight={dynamicRowHeight}
-            rowProps={consumerRowProps}
-            rowKey={getConsumerRowKey}
-            overscanCount={5}
-            defaultHeight={460}
-            style={{ height: listHeight, width: '100%' }}
-            className="twd-scroll-area overscroll-contain pb-4"
-          />
+          filteredConsumers.map((consumer) => {
+            const accKey = (consumer.accountNumber || '').trim().toLowerCase();
+            const idKey = (consumer.id || '').trim().toLowerCase();
+            const summary = readingSummaryMap.get(accKey) || readingSummaryMap.get(idKey);
+
+            return (
+              <ConsumerDirectoryCard
+                key={consumer.id || accKey}
+                consumer={consumer}
+                readingCount={summary?.count || 0}
+                latestReading={summary?.latest}
+                onSelectConsumer={onSelectConsumer}
+                onStartReading={onStartReading}
+              />
+            );
+          })
         )}
       </div>
     </div>

@@ -1,5 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { List, useDynamicRowHeight, type RowComponentProps } from 'react-window';
+import React, { useState, useMemo } from 'react';
 import {
   ArrowLeft,
   Search,
@@ -72,6 +71,7 @@ export const ReadingHistoryRow: React.FC<ReadingHistoryRowProps> = React.memo(
 
     const isAccountDisconnected = Boolean(consumer && isConsumerDisconnected(consumer));
     const isAccountUnverified = Boolean(consumer && isConsumerUnverified(consumer));
+    const displayName = consumer?.name || reading.consumerName;
 
     const handleRowClick = () => {
       if (!onSelectConsumer) return;
@@ -89,8 +89,8 @@ export const ReadingHistoryRow: React.FC<ReadingHistoryRowProps> = React.memo(
             handleRowClick();
           }
         }}
-        title={`Click to view ${reading.consumerName}'s complete reading history (${accountReadingCount} record${accountReadingCount === 1 ? '' : 's'})`}
-        className={`reading-card bg-slate-900 border rounded-2xl p-4 space-y-3 transition cursor-pointer active:scale-[0.99] ${
+        title={`Click to view ${displayName}'s complete reading history (${accountReadingCount} record${accountReadingCount === 1 ? '' : 's'})`}
+        className={`reading-card bg-slate-900 border rounded-2xl p-4 space-y-3 transition-colors cursor-pointer ${
           isAccountDisconnected || isAccountUnverified
             ? 'border-slate-800/80 hover:border-amber-500/60'
             : 'border-slate-800/90 hover:border-sky-500/70 hover:bg-slate-900/95'
@@ -100,7 +100,7 @@ export const ReadingHistoryRow: React.FC<ReadingHistoryRowProps> = React.memo(
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-0.5">
             <h4 className="font-semibold text-base text-white tracking-[0.005em] leading-snug truncate">
-              {reading.consumerName}
+              {displayName}
             </h4>
             <div className="flex items-center gap-1.5 text-xs text-slate-300 flex-wrap">
               <span className="font-mono font-bold text-sky-200">{reading.accountNumber}</span>
@@ -218,6 +218,7 @@ export const ReadingHistoryRow: React.FC<ReadingHistoryRowProps> = React.memo(
     if (prevProps.accountReadingCount !== nextProps.accountReadingCount) return false;
 
     if (c1?.id !== c2?.id) return false;
+    if (c1?.name !== c2?.name) return false;
     if (c1?.meterStatus !== c2?.meterStatus) return false;
     if (c1?.status !== c2?.status) return false;
     if (Boolean(c1 && isConsumerDisconnected(c1)) !== Boolean(c2 && isConsumerDisconnected(c2))) return false;
@@ -231,44 +232,6 @@ export const ReadingHistoryRow: React.FC<ReadingHistoryRowProps> = React.memo(
 );
 
 ReadingHistoryRow.displayName = 'ReadingHistoryRow';
-
-interface HistoryRowCustomProps {
-  readings: MeterReading[];
-  consumerMap: Map<string, Consumer>;
-  readingsCountMap: Map<string, number>;
-  onSelectConsumer?: (consumer: Consumer) => void;
-}
-
-const VirtualizedReadingRow = ({
-  ariaAttributes,
-  index,
-  style,
-  readings,
-  consumerMap,
-  readingsCountMap,
-  onSelectConsumer,
-}: RowComponentProps<HistoryRowCustomProps>) => {
-  const reading = readings[index];
-  if (!reading) return null;
-
-  const accKey = (reading.accountNumber || '').trim().toLowerCase();
-  const idKey = (reading.consumerId || '').toLowerCase();
-  const tagKey = (reading.meterSerial || '').trim().toLowerCase();
-  const consumer = consumerMap.get(accKey) || consumerMap.get(idKey) || consumerMap.get(tagKey);
-  const countKey = accKey || idKey || reading.id;
-  const accountReadingCount = readingsCountMap.get(countKey) || 1;
-
-  return (
-    <div {...ariaAttributes} style={style} className="pb-3">
-      <ReadingHistoryRow
-        reading={reading}
-        consumer={consumer}
-        accountReadingCount={accountReadingCount}
-        onSelectConsumer={onSelectConsumer}
-      />
-    </div>
-  );
-};
 
 interface HistoryScreenProps {
   readings: MeterReading[];
@@ -289,29 +252,6 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   const [filterApproval, setFilterApproval] = useState<'ALL' | 'pending' | 'approved' | 'rejected'>('ALL');
   const [isCheckingApprovals, setIsCheckingApprovals] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
-  const listViewportRef = React.useRef<HTMLDivElement | null>(null);
-  const [listHeight, setListHeight] = useState<number>(460);
-
-  useEffect(() => {
-    const el = listViewportRef.current;
-    if (!el) return;
-
-    const updateHeight = () => {
-      const next = Math.floor(el.clientHeight);
-      if (next > 80) {
-        setListHeight((prev) => (prev !== next ? next : prev));
-      }
-    };
-
-    updateHeight();
-    if (typeof ResizeObserver !== 'undefined') {
-      const observer = new ResizeObserver(updateHeight);
-      observer.observe(el);
-      return () => observer.disconnect();
-    }
-    window.addEventListener('resize', updateHeight);
-    return () => window.removeEventListener('resize', updateHeight);
-  }, []);
 
   const handleManualCheckApprovals = async () => {
     if (isCheckingApprovals) return;
@@ -384,8 +324,14 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   const filteredReadings = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
     return deduplicatedReadings.filter((r) => {
+      const accKey = (r.accountNumber || '').trim().toLowerCase();
+      const idKey = (r.consumerId || '').toLowerCase();
+      const linkedConsumer = consumerMap.get(accKey) || consumerMap.get(idKey);
+      const resolvedName = (linkedConsumer?.name || r.consumerName || '').toLowerCase();
+
       const matchSearch =
         !query ||
+        resolvedName.includes(query) ||
         (r.consumerName || '').toLowerCase().includes(query) ||
         (r.accountNumber || '').toLowerCase().includes(query) ||
         (r.meterSerial || '').toLowerCase().includes(query);
@@ -402,27 +348,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
 
       return matchSearch && matchApproval;
     });
-  }, [deduplicatedReadings, searchTerm, filterApproval]);
-
-  const dynamicRowHeight = useDynamicRowHeight({
-    defaultRowHeight: 185,
-    key: 'reading-history-v2',
-  });
-
-  const getReadingRowKey = useCallback(
-    (index: number, data: HistoryRowCustomProps) => data.readings[index]?.id ?? index,
-    []
-  );
-
-  const historyRowProps = useMemo<HistoryRowCustomProps>(
-    () => ({
-      readings: filteredReadings,
-      consumerMap,
-      readingsCountMap,
-      onSelectConsumer,
-    }),
-    [filteredReadings, consumerMap, readingsCountMap, onSelectConsumer]
-  );
+  }, [deduplicatedReadings, consumerMap, searchTerm, filterApproval]);
 
   return (
     <div className="h-full min-h-0 flex flex-col max-w-4xl mx-auto w-full px-3.5 sm:px-5 pt-3.5">
@@ -564,8 +490,8 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
         </div>
       </div>
 
-      {/* Virtualized Readings Scroll Viewport */}
-      <div ref={listViewportRef} className="flex-1 min-h-0 pt-3">
+      {/* Native Flow Readings Scroll Viewport */}
+      <div className="flex-1 min-h-0 overflow-y-auto twd-scroll-area overscroll-contain pt-3 pb-6 space-y-3 [overflow-anchor:auto]">
         {filteredReadings.length === 0 ? (
           <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-8 text-center text-slate-400 space-y-2">
             <History className="w-8 h-8 mx-auto text-slate-500" />
@@ -575,17 +501,24 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
             </p>
           </div>
         ) : (
-          <List
-            rowComponent={VirtualizedReadingRow}
-            rowCount={filteredReadings.length}
-            rowHeight={dynamicRowHeight}
-            rowProps={historyRowProps}
-            rowKey={getReadingRowKey}
-            overscanCount={5}
-            defaultHeight={460}
-            style={{ height: listHeight, width: '100%' }}
-            className="twd-scroll-area overscroll-contain pb-4"
-          />
+          filteredReadings.map((reading) => {
+            const accKey = (reading.accountNumber || '').trim().toLowerCase();
+            const idKey = (reading.consumerId || '').toLowerCase();
+            const tagKey = (reading.meterSerial || '').trim().toLowerCase();
+            const consumer = consumerMap.get(accKey) || consumerMap.get(idKey) || consumerMap.get(tagKey);
+            const countKey = accKey || idKey || reading.id;
+            const accountReadingCount = readingsCountMap.get(countKey) || 1;
+
+            return (
+              <ReadingHistoryRow
+                key={reading.id || countKey}
+                reading={reading}
+                consumer={consumer}
+                accountReadingCount={accountReadingCount}
+                onSelectConsumer={onSelectConsumer}
+              />
+            );
+          })
         )}
       </div>
     </div>

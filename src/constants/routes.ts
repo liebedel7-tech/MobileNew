@@ -285,6 +285,16 @@ export function isConsumerInAssignedAreas(
   const cSitio = cleanRouteString(consumer.sitioZone || '');
   const cAddr = cleanRouteString(consumer.address || '');
 
+  // If the consumer record explicitly specifies a barangay name (not just a generic "Zone 1" / "Purok 2" label),
+  // it is authoritative and must NOT be overridden by a stale legacy barangayId (e.g. BRG-01) or routeCode (e.g. RT-POB-01).
+  const isGenericBrgyLabel = /^(zone|purok|sitio)\d*[a-z]?$/.test(cBrgy);
+  const hasExplicitBarangay = Boolean(cBrgy) && !isGenericBrgyLabel;
+  const consumerCanonicalKey = hasExplicitBarangay
+    ? Object.entries(BRGY_CANONICAL).find(
+        ([, meta]) => cBrgy === meta.brgy || cBrgy.includes(meta.brgy)
+      )?.[0]
+    : undefined;
+
   return allowed.some((rawTarget) => {
     if (!rawTarget) return false;
     const target = cleanRouteString(rawTarget.replace(/^zone\s*[\dA-Za-z-]+\s*[:\-–]\s*/i, ''));
@@ -292,30 +302,47 @@ export function isConsumerInAssignedAreas(
 
     if (target === 'all' || target === '*') return true;
 
-    // 1. Direct barangay equality or full inclusion
+    // 1. Direct barangay equality or inclusion
     if (cBrgy && (cBrgy === target || (target.length >= 4 && cBrgy.includes(target)))) {
       return true;
     }
 
     // 2. Canonical mapping for Tagoloan official barangays
+    let targetCanonicalKey: string | undefined;
     for (const [key, meta] of Object.entries(BRGY_CANONICAL)) {
       if (
         target === key ||
         (target.length >= 4 && !target.startsWith('zone') && !target.startsWith('purok') && key.includes(target))
       ) {
-        if (cBrgy === meta.brgy) return true;
-        if (cBrgyId === meta.id) return true;
-        if (cRoute.startsWith(meta.prefix)) return true;
+        targetCanonicalKey = key;
+        if (cBrgy === meta.brgy || (hasExplicitBarangay && cBrgy.includes(meta.brgy))) {
+          return true;
+        }
+        // Only fall back to barangayId / routeCode prefix when consumer lacks an explicit barangay name
+        if (!hasExplicitBarangay) {
+          if (cBrgyId === meta.id) return true;
+          if (cRoute.startsWith(meta.prefix)) return true;
+        }
       }
+    }
+
+    // Never allow fallback fields (barangayId/routeCode/sitio) to match a different canonical barangay
+    if (consumerCanonicalKey && targetCanonicalKey && consumerCanonicalKey !== targetCanonicalKey) {
+      return false;
     }
 
     // 3. Specific route code or sitio matches (avoid generic "Zone 1" matching across different barangays)
     const isGenericZoneToken = /^(zone|purok|sitio)\d*[a-z]?$/.test(target);
-    if (!isGenericZoneToken || !cBrgy) {
-      if (cRoute && cRoute === target) return true;
-      if (cSitio && (cSitio === target || (target.length >= 5 && cSitio.includes(target)))) return true;
+    if (!hasExplicitBarangay) {
+      if (!isGenericZoneToken || !cBrgy) {
+        if (cRoute && cRoute === target) return true;
+        if (cSitio && (cSitio === target || (target.length >= 5 && cSitio.includes(target)))) return true;
+      }
+      if (cBrgyId && cBrgyId === target) return true;
+    } else if (!targetCanonicalKey && !consumerCanonicalKey) {
+      // Non-canonical custom area name fallback when consumer barangay isn't a canonical barangay mismatch
+      if (!isGenericZoneToken && cRoute && cRoute === target) return true;
     }
-    if (cBrgyId && cBrgyId === target) return true;
 
     // 4. Fallback if consumer has no barangay specified
     if (!cBrgy && cAddr && target.length >= 5 && cAddr.includes(target)) {
@@ -529,49 +556,60 @@ export function parseOdometerReading(input: number | string | undefined | null):
 export function parseReadingTimestamp(reading: any): number {
   if (!reading) return 0;
 
-  // 1. If approvedAt / createdAt / receivedAt is a valid ISO string
-  if (reading.approvedAt) {
-    const t = new Date(reading.approvedAt).getTime();
-    if (!isNaN(t) && t > 0) return t;
-  }
-  if (reading.createdAt) {
-    const t = new Date(reading.createdAt).getTime();
-    if (!isNaN(t) && t > 0) return t;
-  }
-  if (reading.receivedAt) {
-    const t = new Date(reading.receivedAt).getTime();
-    if (!isNaN(t) && t > 0) return t;
-  }
+  const parseIso = (val: any): number => {
+    if (!val) return 0;
+    const t = new Date(val).getTime();
+    return !isNaN(t) && t > 0 ? t : 0;
+  };
 
-  // 2. Parse readingDate and readingTime
-  const dateStr = reading.readingDate || reading.date || '2026-01-01';
-  let hours = 12;
-  let minutes = 0;
-  let seconds = 0;
+  // 1. Prioritize actual readingDate (+ readingTime) so historical cycles approved later
+  // never sort out of order above newer reading cycles.
+  const rawDateStr = reading.readingDate || reading.date;
+  if (rawDateStr && typeof rawDateStr === 'string') {
+    const parts = rawDateStr.trim().split('-');
+    if (parts.length === 3) {
+      const yr = parseInt(parts[0], 10);
+      const mo = parseInt(parts[1], 10) - 1;
+      const da = parseInt(parts[2], 10);
 
-  const timeStr = reading.readingTime || reading.time;
-  if (timeStr && typeof timeStr === 'string') {
-    const timeMatch = timeStr.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?/i);
-    if (timeMatch) {
-      hours = parseInt(timeMatch[1], 10);
-      minutes = parseInt(timeMatch[2], 10);
-      seconds = timeMatch[3] ? parseInt(timeMatch[3], 10) : 0;
-      const meridiem = timeMatch[4] ? timeMatch[4].toUpperCase() : null;
-      if (meridiem === 'PM' && hours < 12) hours += 12;
-      if (meridiem === 'AM' && hours === 12) hours = 0;
+      if (!isNaN(yr) && !isNaN(mo) && !isNaN(da)) {
+        const timeStr = reading.readingTime || reading.time;
+        if (timeStr && typeof timeStr === 'string') {
+          const timeMatch = timeStr.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?/i);
+          if (timeMatch) {
+            let hours = parseInt(timeMatch[1], 10);
+            const minutes = parseInt(timeMatch[2], 10);
+            const seconds = timeMatch[3] ? parseInt(timeMatch[3], 10) : 0;
+            const meridiem = timeMatch[4] ? timeMatch[4].toUpperCase() : null;
+            if (meridiem === 'PM' && hours < 12) hours += 12;
+            if (meridiem === 'AM' && hours === 12) hours = 0;
+            const exact = new Date(yr, mo, da, hours, minutes, seconds).getTime();
+            if (!isNaN(exact) && exact > 0) return exact;
+          }
+        }
+
+        // If readingTime wasn't provided, use submittedAt/createdAt/approvedAt only when it falls on the same readingDate
+        const sameDayPrefix = rawDateStr.trim().slice(0, 10);
+        for (const isoCandidate of [reading.submittedAt, reading.createdAt, reading.approvedAt, reading.receivedAt]) {
+          if (typeof isoCandidate === 'string' && isoCandidate.startsWith(sameDayPrefix)) {
+            const isoMs = parseIso(isoCandidate);
+            if (isoMs > 0) return isoMs;
+          }
+        }
+
+        const dayNoon = new Date(yr, mo, da, 12, 0, 0).getTime();
+        if (!isNaN(dayNoon) && dayNoon > 0) return dayNoon;
+      }
     }
   }
 
-  const parts = String(dateStr).split('-');
-  if (parts.length === 3) {
-    const yr = parseInt(parts[0], 10);
-    const mo = parseInt(parts[1], 10) - 1;
-    const da = parseInt(parts[2], 10);
-    const d = new Date(yr, mo, da, hours, minutes, seconds).getTime();
-    if (!isNaN(d) && d > 0) return d;
+  // 2. Fallback to ISO timestamps if readingDate is absent or unparseable
+  for (const isoCandidate of [reading.submittedAt, reading.createdAt, reading.approvedAt, reading.receivedAt]) {
+    const t = parseIso(isoCandidate);
+    if (t > 0) return t;
   }
 
-  const fallback = new Date(dateStr).getTime();
+  const fallback = rawDateStr ? new Date(rawDateStr).getTime() : 0;
   return isNaN(fallback) ? 0 : fallback;
 }
 

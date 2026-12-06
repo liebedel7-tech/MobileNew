@@ -438,15 +438,23 @@ export function App() {
       const user = currentUserRef.current;
       if (user) {
         const routes = resolveUserRoutes(user);
-        DatabaseHelper.getConsumersForReader(routes).then(commitConsumers);
-        DatabaseHelper.getAllConsumersForRoute(routes).then(commitAllRouteConsumers);
-        DatabaseHelper.getReadingsForReader(routes).then(commitReadings);
+        Promise.all([
+          DatabaseHelper.getConsumersForReader(routes),
+          DatabaseHelper.getAllConsumersForRoute(routes),
+          DatabaseHelper.getReadingsForReader(routes),
+          DatabaseHelper.getAllAuditLogs(),
+        ]).then(([activeList, allList, scopedReadings, logs]) => {
+          commitConsumers(activeList);
+          commitAllRouteConsumers(allList);
+          commitReadings(scopedReadings);
+          commitAuditLogs(logs);
+        }).catch(() => {});
       } else {
         commitConsumers([]);
         commitAllRouteConsumers([]);
         commitReadings([]);
+        DatabaseHelper.getAllAuditLogs().then(commitAuditLogs).catch(() => {});
       }
-      DatabaseHelper.getAllAuditLogs().then(commitAuditLogs);
     });
 
     // Subscribe to WebSocket status
@@ -615,18 +623,27 @@ export function App() {
         }
       } else if (event.type === 'READING_APPROVED_BILL_ISSUED' || event.type === 'READING_APPROVED') {
         const p = event.payload || {};
-        const readingKey = p.accountNumber || p.readingId || (p.reading && (p.reading.accountNumber || p.reading.id));
+        const readingKey =
+          p.readingId ||
+          (p.reading && p.reading.id) ||
+          p.accountNumber ||
+          (p.reading && p.reading.accountNumber);
         const accNum = p.accountNumber || (p.reading && p.reading.accountNumber);
-        
+
         // 1. Immediately update IndexedDB reading status to approved & advance consumer baseline BEFORE reloading UI state
         if (readingKey) {
           DatabaseHelper.updateReadingApprovalStatus(readingKey, 'approved', {
             accountNumber: accNum,
-            approvedBy: p.approvedBy || 'Admin Supervisor',
-            approvedAt: p.timestamp || new Date().toISOString(),
-            currentReading: p.currentReading,
-            previousReading: p.previousReading,
-            consumption: p.consumption,
+            approvedBy: p.approvedBy || p.reading?.approvedBy || 'Admin Supervisor',
+            approvedAt: p.approvedAt || p.reading?.approvedAt || p.timestamp || new Date().toISOString(),
+            currentReading: p.currentReading ?? p.presentReading ?? p.reading?.currentReading ?? p.reading?.presentReading,
+            previousReading: p.previousReading ?? p.reading?.previousReading,
+            consumption: p.consumption ?? p.reading?.consumption,
+            readingDate: p.readingDate || p.reading?.readingDate,
+            readingTime: p.readingTime || p.reading?.readingTime,
+            readerId: p.readerId || p.reading?.readerId,
+            readerName: p.readerName || p.reading?.readerName || p.reading?.meterReaderName,
+            meterNumber: p.meterNumber || p.reading?.meterNumber || p.reading?.meterSerial,
           })
             .then(async ({ consumer: updatedC }) => {
               if (updatedC) {
