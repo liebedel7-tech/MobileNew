@@ -89,7 +89,7 @@
 * **Role**: Central Cloud Run interoperability bridge.
 * **Key Features**:
   - Mobile Terminal URL: `https://meterreader-tyy5.onrender.com`
-  - Central System URL: `https://twd-8135.onrender.com`.
+  - Central System URL: `https://twd-6ew3.onrender.com`.
   - Health check verification probe (`GET /api/health`).
   - Real-time latency measurement in milliseconds.
   - Direct route pull and batch push test tools.

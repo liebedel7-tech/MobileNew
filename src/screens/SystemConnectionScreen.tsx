@@ -673,7 +673,7 @@ export const SystemConnectionScreen: React.FC<SystemConnectionScreenProps> = ({
                 onClick={() => handleSelectPreset(DEFAULT_TAGOLOAN_CLOUD_URL)}
                 className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-emerald-700/80 text-[10.5px] font-mono text-emerald-300 font-bold transition cursor-pointer"
               >
-                ● TWD System (twd-8135)
+                ● TWD System (twd-6ew3)
               </button>
               <button
                 type="button"

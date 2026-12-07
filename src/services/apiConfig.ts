@@ -93,7 +93,7 @@ export const LIVE_BACKEND_URL = typeof window !== 'undefined' && window.location
   ? window.location.origin 
   : '';
 
-export const DEFAULT_TAGOLOAN_CLOUD_URL = 'https://twd-8135.onrender.com';
+export const DEFAULT_TAGOLOAN_CLOUD_URL = 'https://twd-6ew3.onrender.com';
 export const DEFAULT_MOBILE_RENDER_URL = 'https://meterreader-tyy5.onrender.com';
 
 // Dynamic Resolution: Default to the active server origin hosting this application
@@ -104,7 +104,7 @@ export const TAGOLOAN_SYSTEM_BASE_URL = typeof window !== 'undefined' && window.
 
 export const DEFAULT_SERVER_URL = TAGOLOAN_SYSTEM_BASE_URL;
 
-const RETIRED_CENTRAL_HOSTS = ['twd-6pqd.onrender.com'];
+const RETIRED_CENTRAL_HOSTS = ['twd-6pqd.onrender.com', 'twd-8135.onrender.com'];
 const RETIRED_MOBILE_HOSTS = ['meterreader.onrender.com'];
 const RETIRED_PREVIEW_HOSTS = ['ui6fsepfskrowqsfycbac7-946013608969.asia-southeast1.run.app'];
 

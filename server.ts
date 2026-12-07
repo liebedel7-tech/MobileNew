@@ -442,13 +442,17 @@ function normalizeLoc(s: string) {
   return (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-const DEFAULT_CENTRAL_API_URL = 'https://twd-8135.onrender.com';
+const DEFAULT_CENTRAL_API_URL = 'https://twd-6ew3.onrender.com';
 const DEFAULT_MOBILE_TERMINAL_URL = 'https://meterreader-tyy5.onrender.com';
 const LEGACY_SEED_READER_IDS = new Set(INITIAL_READERS.map(r => (r.id || '').toLowerCase()));
 
 function isRetiredCentralUrl(url: string): boolean {
   const lower = (url || '').toLowerCase();
-  return lower.includes('twd-6pqd.onrender.com') || lower.includes('ui6fsepfskrowqsfycbac7-946013608969.asia-southeast1.run.app');
+  return (
+    lower.includes('twd-6pqd.onrender.com') ||
+    lower.includes('twd-8135.onrender.com') ||
+    lower.includes('ui6fsepfskrowqsfycbac7-946013608969.asia-southeast1.run.app')
+  );
 }
 
 function isRetiredMobileUrl(url: string): boolean {
@@ -488,7 +492,7 @@ function getCentralWsUrl(): string {
     const proto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${proto}//${parsed.host}/ws`;
   } catch {
-    return 'wss://twd-8135.onrender.com/ws';
+    return 'wss://twd-6ew3.onrender.com/ws';
   }
 }
 
