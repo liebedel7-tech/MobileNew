@@ -3496,29 +3496,48 @@ const handleRejectReading = (req: any, res: any) => {
 app.post('/api/readings/:id/reject', handleRejectReading);
 app.patch('/api/readings/:id/reject', handleRejectReading);
 
-// 📷 Real Camera Optical Vision Analysis: Exclusively Tag Numbers, Entities, and 5-Digit Meter Readings
+// 📷 Real Camera Optical Vision Analysis: Tag Numbers, 5-Digit Meter Readings, & Universal Object/Document OCR + Bounding Boxes
 app.post('/api/ocr/analyze', async (req, res) => {
   try {
     const { imageBase64, mode = 'reading', previousReading, meterSerial } = req.body;
 
-    if (!imageBase64) {
+    if (!imageBase64 || typeof imageBase64 !== 'string') {
       return res.status(400).json({ success: false, message: 'Image data is required' });
     }
 
     const ai = getGeminiClient();
-    const cleanBase64 = imageBase64.replace(/^data:image\/\w+;base64,/, '');
+    if (!ai) {
+      return res.status(503).json({
+        success: false,
+        status: 'AI_UNAVAILABLE',
+        message: 'Server vision API key is not configured; using on-device optical OCR.',
+        source: 'server_ocr_unconfigured',
+      });
+    }
 
-    // Formulate targeted prompts for Tag Number / Entities vs Dial Reading
+    const mimeMatch = imageBase64.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
+    const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+    const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
+
+    const normalizeBox2d = (box: any) => {
+      if (!Array.isArray(box) || box.length !== 4) return null;
+      const [ymin, xmin, ymax, xmax] = box.map((n: any) => Number(n));
+      if ([ymin, xmin, ymax, xmax].some((n) => Number.isNaN(n))) return null;
+      const clamp01 = (v: number) => Math.max(0, Math.min(1, v > 1 ? v / 1000 : v));
+      const y = clamp01(ymin);
+      const x = clamp01(xmin);
+      const h = Math.max(0.03, clamp01(ymax) - y);
+      const w = Math.max(0.03, clamp01(xmax) - x);
+      return { x, y, width: Math.min(1 - x, w), height: Math.min(1 - y, h) };
+    };
+
     let prompt = '';
     if (mode === 'tag') {
-      prompt = `You are a high-precision optical character recognition (OCR) engine for municipal water utility meters.
-TASK: Inspect the captured image of the water meter and extract ALL visible stamped, printed, engraved, or badged numbers, serial codes, tag labels, barcode numbers, model numbers, or account numbers.
-Examples of meter entities to look for:
-- Tag numbers (e.g. "TAG-01042", "TWD-00104", "WDT-01", "01042", "MTR-8921")
-- Serial numbers (e.g. "2024-00104", "SN 2400192", "892144", "2400104")
-- Meter brand/model identifiers (e.g. "LXSG-15", "Class B", "ISO 4064")
-- Any prominent numeric or alphanumeric identifier stamped on the brass body, dial rim, or meter badge.
-
+      prompt = `You are a high-precision optical character recognition (OCR) and object detection engine for municipal water utility meters.
+TASK:
+1. Detect the water meter housing, serial/tag badge, and any visible numeric/alphanumeric identifiers with normalized bounding boxes [ymin, xmin, ymax, xmax] on a 0-1000 scale.
+2. Extract ALL visible stamped, printed, engraved, or badged tag numbers, serial codes, barcode numbers, model numbers, or account numbers.
+3. Assess image quality: blur, lighting, glare, and whether the meter tag is properly centered inside the frame.
 IF NO TAG OR SERIAL NUMBER IS FOUND: Set "status" to "REJECTED_NO_TAG" and "tagDetected" to null. DO NOT INVENT OR ASSUME NUMBERS.
 
 Return strict JSON ONLY:
@@ -3526,19 +3545,68 @@ Return strict JSON ONLY:
   "status": "SUCCESS" | "REJECTED_NO_TAG",
   "tagDetected": "exact alphanumeric tag or serial number detected" | null,
   "entitiesDetected": ["list", "of", "all", "alphanumeric", "strings", "and", "numbers", "found"],
+  "detectedObjects": [
+    {
+      "label": "Meter Tag / Water Meter / Serial Plate",
+      "category": "tag" | "meter" | "number" | "object",
+      "box_2d": [ymin, xmin, ymax, xmax],
+      "confidence": 0.95,
+      "extractedText": "text inside this box"
+    }
+  ],
+  "imageAssessment": {
+    "isBlurry": boolean,
+    "lighting": "GOOD" | "TOO_DARK" | "GLARE_OVEREXPOSED" | "LOW_CONTRAST",
+    "properlyPositioned": boolean,
+    "guidance": "concise camera feedback"
+  },
   "confidence": number between 0.0 and 1.0,
   "notes": "explanation of text/numbers found on the meter badge or casing"
 }`;
+    } else if (mode === 'universal' || mode === 'document') {
+      prompt = `You are a high-precision real-time object detection, document/object OCR, and image quality analyzer.
+TASK:
+1. Detect EVERY visible physical object, meter, document, receipt, label, badge, or numeric region in the image and return accurate normalized bounding boxes [ymin, xmin, ymax, xmax] (0-1000 integer scale).
+2. Read ALL visible numbers, serial codes, dates, amounts, measurements, and text directly from the photographed meter, document, or physical object.
+3. Evaluate image quality: detect blur, poor lighting/darkness, glare, object boundary clarity, and whether the primary target is properly centered and framed.
+
+Return strict JSON ONLY:
+{
+  "status": "SUCCESS" | "REJECTED_UNREADABLE",
+  "subjectType": "water_meter" | "document" | "receipt" | "label" | "physical_object",
+  "primaryNumber": "most prominent number or reading found, or null" | null,
+  "numbersDetected": [
+    { "value": "extracted number string", "label": "what this number represents (e.g. Meter Reading, Serial, Total, Account)", "context": "surrounding words" }
+  ],
+  "fullText": "all visible lines of text separated by newlines",
+  "detectedObjects": [
+    {
+      "label": "descriptive object or text region name",
+      "category": "meter" | "odometer" | "tag" | "document" | "number" | "object",
+      "box_2d": [ymin, xmin, ymax, xmax],
+      "confidence": 0.93,
+      "extractedText": "text or numbers visible in this object"
+    }
+  ],
+  "imageAssessment": {
+    "isBlurry": boolean,
+    "lighting": "GOOD" | "TOO_DARK" | "GLARE_OVEREXPOSED" | "LOW_CONTRAST",
+    "properlyPositioned": boolean,
+    "guidance": "concise actionable positioning or lighting feedback"
+  },
+  "confidence": number between 0.0 and 1.0,
+  "notes": "summary of photographed objects and extracted numbers"
+}`;
     } else {
-      prompt = `You are a strict, high-precision optical character recognition (OCR) engine for mechanical water meters.
-TASK: Identify the 5 mechanical rolling odometer counter wheels (index register in cubic meters cu.m.).
+      prompt = `You are a strict, high-precision optical character recognition (OCR) and object detection engine for mechanical water meters.
+TASK: Identify the water meter housing, the 5-digit mechanical rolling odometer counter window (index register in cubic meters cu.m.), and return bounding boxes [ymin, xmin, ymax, xmax] (0-1000 scale).
 STRICT METER ODOMETER REQUIREMENTS:
 1. Water meter odometers present strictly 5 mechanical digits (00000 to 99999) with NO letters, names, or special characters.
-2. If text contains letters (such as brand names, model names like "LXSG", "ISO", or serials) or special characters (like "/", "-", "#"), DO NOT confuse them with the odometer counter wheels. Focus strictly on the horizontal row of 5 rolling numeric wheels.
-3. If the reading wheels have extra characters, letters, or cannot be resolved to an unambiguous 5-digit number, return status "REJECTED_NO_5_DIGITS" and readingValue null.
-4. Water meter readings are WHOLE NUMBERS ONLY (00000 to 99999). NEVER include decimal points, commas, or letters in the reading. Ignore any separate red sub-dials or rotating needle pointers.
-${previousReading !== undefined && previousReading !== null ? `5. The previous logged reading for this meter is ${previousReading} cu.m. The present reading must be >= ${previousReading} cu.m. (or valid 99999 rollover). If detected number is less than ${previousReading} cu.m., it is INVALID: return status "REJECTED_INVALID_READING" and readingValue null. DO NOT GUESS OR INVENT RANDOM NUMBERS.` : ''}
-6. If the 5 digits are not clearly legible or are obstructed, DO NOT GUESS. Return status "REJECTED_NO_5_DIGITS".
+2. If text contains letters (such as brand names like "LXSG", "ISO", or serials) or special characters ("/", "-", "#"), DO NOT confuse them with the odometer counter wheels. Focus strictly on the horizontal row of 5 rolling numeric wheels.
+3. If the reading wheels cannot be resolved to an unambiguous 5-digit number, return status "REJECTED_NO_5_DIGITS" and readingValue null.
+4. Water meter readings are WHOLE NUMBERS ONLY (00000 to 99999). Ignore red decimal wheels or needle pointers.
+${previousReading !== undefined && previousReading !== null ? `5. The previous logged reading for this meter is ${previousReading} cu.m. The present reading must be >= ${previousReading} cu.m. (or valid 99999 rollover). If detected number is less than ${previousReading} cu.m., return status "REJECTED_INVALID_READING" and readingValue null.` : ''}
+6. Also detect object boundaries and check if the photo is blurry, poorly lit, or off-center.
 
 Return strict JSON ONLY:
 {
@@ -3549,22 +3617,38 @@ Return strict JSON ONLY:
   "confidence": number between 0.0 and 1.0,
   "meterCondition": "Normal" | "Moisture inside dial" | "Damaged glass" | "Unclear",
   "potentialLeak": boolean,
+  "detectedObjects": [
+    {
+      "label": "5-Digit Odometer / Water Meter / Serial Tag",
+      "category": "odometer" | "meter" | "tag" | "number" | "object",
+      "box_2d": [ymin, xmin, ymax, xmax],
+      "confidence": 0.95,
+      "extractedText": "text inside this box"
+    }
+  ],
+  "imageAssessment": {
+    "isBlurry": boolean,
+    "lighting": "GOOD" | "TOO_DARK" | "GLARE_OVEREXPOSED" | "LOW_CONTRAST",
+    "properlyPositioned": boolean,
+    "guidance": "concise feedback"
+  },
   "notes": "explanation of 5-digit mechanical dial reading"
 }`;
     }
 
     let responseText = '';
-    if (ai) {
-      const modelsToTry = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-3.7-flash'];
+    let lastModelError: any = null;
+    const modelsToTry = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
 
-      for (const modelName of modelsToTry) {
-        try {
-          const response = await ai.models.generateContent({
-            model: modelName,
-            contents: [
+    for (const modelName of modelsToTry) {
+      try {
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: {
+            parts: [
               {
                 inlineData: {
-                  mimeType: 'image/jpeg',
+                  mimeType,
                   data: cleanBase64,
                 },
               },
@@ -3572,33 +3656,66 @@ Return strict JSON ONLY:
                 text: prompt,
               },
             ],
-            config: {
-              responseMimeType: 'application/json',
-              temperature: 0.1,
-            },
-          });
-          if (response?.text) {
-            responseText = response.text;
-            break;
-          }
-        } catch (err: any) {
-          const msg = err?.message || String(err);
-          if (msg.includes('503') || msg.includes('high demand') || msg.includes('UNAVAILABLE') || msg.includes('429')) {
-            continue;
-          }
+          },
+          config: {
+            responseMimeType: 'application/json',
+          },
+        });
+        if (response?.text) {
+          responseText = response.text;
+          break;
         }
+      } catch (err: any) {
+        lastModelError = err;
+        const msg = err?.message || String(err);
+        if (
+          msg.includes('503') ||
+          msg.includes('high demand') ||
+          msg.includes('UNAVAILABLE') ||
+          msg.includes('429') ||
+          msg.includes('404') ||
+          msg.includes('NOT_FOUND')
+        ) {
+          continue;
+        }
+        break;
       }
     }
 
-    let parsedData: any = null;
-    if (responseText) {
-      try {
-        const cleaned = responseText.trim().replace(/^```json/, '').replace(/```$/, '').trim();
-        parsedData = JSON.parse(cleaned);
-      } catch {
-        parsedData = null;
-      }
+    if (!responseText) {
+      return res.status(502).json({
+        success: false,
+        status: 'AI_UPSTREAM_ERROR',
+        message: lastModelError?.message || 'Vision model did not return a response. Switching to on-device OCR.',
+        source: 'server_ocr_gemini',
+      });
     }
+
+    let parsedData: any = null;
+    try {
+      const cleaned = responseText.trim().replace(/^```json/, '').replace(/```$/, '').trim();
+      parsedData = JSON.parse(cleaned);
+    } catch {
+      parsedData = null;
+    }
+
+    const mappedBoxes = Array.isArray(parsedData?.detectedObjects)
+      ? parsedData.detectedObjects
+          .map((obj: any, idx: number) => {
+            const norm = normalizeBox2d(obj?.box_2d);
+            if (!norm) return null;
+            return {
+              id: `gem-${idx}`,
+              label: String(obj?.label || 'Detected Object'),
+              category: (obj?.category || 'object') as any,
+              ...norm,
+              confidence: Number(obj?.confidence) || 0.9,
+              extractedText: obj?.extractedText ? String(obj.extractedText) : undefined,
+              source: 'gemini_vision' as const,
+            };
+          })
+          .filter(Boolean)
+      : [];
 
     if (mode === 'tag') {
       if (parsedData && (parsedData.status === 'SUCCESS' || parsedData.tagDetected) && parsedData.tagDetected) {
@@ -3613,6 +3730,8 @@ Return strict JSON ONLY:
           tagDetected: tagClean,
           entitiesDetected: entities,
           meterSerialDetected: tagClean,
+          detectedObjects: mappedBoxes,
+          imageAssessment: parsedData.imageAssessment || null,
           confidence: parsedData.confidence || 0.95,
           notes: parsedData.notes || 'Meter tag identified from photo.',
           source: 'camera_tag_ocr_gemini',
@@ -3624,9 +3743,43 @@ Return strict JSON ONLY:
         status: 'REJECTED_NO_TAG',
         tagDetected: null,
         entitiesDetected: [],
+        detectedObjects: mappedBoxes,
+        imageAssessment: parsedData?.imageAssessment || null,
         confidence: 0,
         message: 'No tag or serial number detected in the photo. Please aim directly at the meter badge or tag.',
         source: 'camera_tag_ocr_gemini',
+      });
+    }
+
+    if (mode === 'universal' || mode === 'document') {
+      const numbersDetected = Array.isArray(parsedData?.numbersDetected)
+        ? parsedData.numbersDetected
+            .map((n: any) => ({
+              value: String(n?.value ?? '').trim(),
+              label: String(n?.label || 'Number').trim(),
+              context: n?.context ? String(n.context).trim() : undefined,
+            }))
+            .filter((n: any) => n.value.length > 0)
+        : [];
+      const fullText = parsedData?.fullText ? String(parsedData.fullText).trim() : '';
+      const primaryNumber = parsedData?.primaryNumber ? String(parsedData.primaryNumber).trim() : (numbersDetected[0]?.value || null);
+      const hasAnyData = numbersDetected.length > 0 || fullText.length > 0 || mappedBoxes.length > 0;
+
+      return res.json({
+        success: hasAnyData,
+        status: hasAnyData ? 'SUCCESS' : 'REJECTED_UNREADABLE',
+        subjectType: parsedData?.subjectType || 'physical_object',
+        primaryNumber,
+        numbersDetected,
+        fullText,
+        detectedObjects: mappedBoxes,
+        imageAssessment: parsedData?.imageAssessment || null,
+        confidence: parsedData?.confidence || (hasAnyData ? 0.92 : 0),
+        notes: parsedData?.notes || (hasAnyData ? 'Objects and numbers extracted via optical vision.' : 'No clear text or numbers found.'),
+        message: hasAnyData
+          ? `Detected ${mappedBoxes.length} object(s) and ${numbersDetected.length} number(s).`
+          : 'Could not read numbers or text clearly. Hold steady with better lighting and retry.',
+        source: 'universal_vision_ocr_gemini',
       });
     }
 
@@ -3637,9 +3790,6 @@ Return strict JSON ONLY:
       const formatted = String(numVal).padStart(5, '0');
       const digitsArray = formatted.split('');
 
-      // STRICT VALIDATION AGAINST PREVIOUS BASELINE:
-      // If previousReading > 0 and numVal is smaller without valid rollover, reject with explicit error!
-      // Do not accept random/arbitrary numbers that would pollute the reading.
       const prev = Number(previousReading) || 0;
       if (prev > 0) {
         const isNormal = numVal >= prev;
@@ -3651,6 +3801,8 @@ Return strict JSON ONLY:
             readingValue: null,
             odometerFormatted: null,
             digits: [],
+            detectedObjects: mappedBoxes,
+            imageAssessment: parsedData?.imageAssessment || null,
             confidence: 0,
             meterSerialDetected: meterSerial || null,
             meterCondition: 'Invalid Reading',
@@ -3667,6 +3819,8 @@ Return strict JSON ONLY:
         readingValue: numVal,
         odometerFormatted: formatted,
         digits: digitsArray,
+        detectedObjects: mappedBoxes,
+        imageAssessment: parsedData?.imageAssessment || null,
         confidence: parsedData.confidence || 0.94,
         meterSerialDetected: meterSerial || null,
         meterCondition: parsedData.meterCondition || 'Normal',
@@ -3682,6 +3836,8 @@ Return strict JSON ONLY:
       readingValue: null,
       odometerFormatted: null,
       digits: [],
+      detectedObjects: mappedBoxes,
+      imageAssessment: parsedData?.imageAssessment || null,
       confidence: parsedData?.confidence || 0,
       meterSerialDetected: meterSerial || null,
       message: 'No clear 5-digit mechanical meter dial detected in photo. Please frame the rolling odometer wheels with good lighting or enter the reading directly.',
@@ -3689,14 +3845,14 @@ Return strict JSON ONLY:
     });
   } catch (error: any) {
     console.error('OCR analyze endpoint error:', error);
-    return res.json({
+    return res.status(500).json({
       success: false,
-      status: 'REJECTED_NO_5_DIGITS',
+      status: 'AI_UPSTREAM_ERROR',
       readingValue: null,
       odometerFormatted: null,
       digits: [],
       confidence: 0,
-      message: 'Camera photo analysis failed. Please retake the photo or enter the reading directly.',
+      message: error?.message || 'Camera photo analysis failed. Please retake the photo or enter the reading directly.',
       source: 'camera_vision_ocr',
     });
   }

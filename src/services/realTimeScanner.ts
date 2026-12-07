@@ -1,6 +1,7 @@
 import { Consumer } from '../types';
 import { createWorker } from 'tesseract.js';
 import { formatOdometerReading, cleanOdometerInput } from '../constants/routes';
+import { DetectedObjectBox, extractNumericTokensFromText } from './visionAnalysisService';
 
 export interface RealTimeTagResult {
   matchedConsumer: Consumer | null;
@@ -498,6 +499,177 @@ export class RealTimeScanner {
       }
     }
 
+    return null;
+  }
+
+  /**
+   * Runs on-device OCR (TextDetector + Tesseract) on any photographed dataUrl
+   * to extract text, numbers, and normalized bounding boxes from meters, documents, or objects.
+   */
+  static async recognizeDataUrl(imageDataUrl: string): Promise<{
+    text: string;
+    lines: string[];
+    tokens: string[];
+    numbers: string[];
+    boxes: DetectedObjectBox[];
+  }> {
+    const empty = { text: '', lines: [], tokens: [], numbers: [], boxes: [] as DetectedObjectBox[] };
+    if (!imageDataUrl) return empty;
+
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = async () => {
+        try {
+          const w = Math.min(960, img.naturalWidth || img.width || 640);
+          const h = Math.max(240, Math.round((w * (img.naturalHeight || img.height || 480)) / Math.max(1, img.naturalWidth || img.width || 640)));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (!ctx) {
+            resolve(empty);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+
+          const boxes: DetectedObjectBox[] = [];
+          const textPieces: string[] = [];
+
+          // 1. Native Shape Detection TextDetector (if available)
+          const detector = this.getTextDetector();
+          if (detector) {
+            try {
+              const detected = await detector.detect(canvas);
+              if (Array.isArray(detected)) {
+                detected.slice(0, 16).forEach((item: any, idx: number) => {
+                  const raw = String(item?.rawValue || '').trim();
+                  const bb = item?.boundingBox;
+                  if (!raw) return;
+                  textPieces.push(raw);
+                  if (bb) {
+                    const nx = Math.max(0, Math.min(1, bb.x / w));
+                    const ny = Math.max(0, Math.min(1, bb.y / h));
+                    const nums = extractNumericTokensFromText(raw);
+                    boxes.push({
+                      id: `photo-td-${idx}`,
+                      label: nums.length > 0 ? `Number: ${nums[0]}` : `Text: ${raw.slice(0, 20)}`,
+                      category: /^\d{5}$/.test(raw.replace(/\s+/g, ''))
+                        ? 'odometer'
+                        : nums.length > 0
+                        ? 'number'
+                        : 'document',
+                      x: nx,
+                      y: ny,
+                      width: Math.max(0.03, Math.min(1 - nx, bb.width / w)),
+                      height: Math.max(0.03, Math.min(1 - ny, bb.height / h)),
+                      confidence: 0.92,
+                      extractedText: raw,
+                      numbersFound: nums,
+                      source: 'text_detector',
+                    });
+                  }
+                });
+              }
+            } catch {
+              // continue to Tesseract
+            }
+          }
+
+          // 2. Tesseract OCR (with bounding boxes)
+          if (!this.isWorkerBusy) {
+            try {
+              const worker = await this.getTesseractWorker();
+              if (worker) {
+                this.isWorkerBusy = true;
+                const result = await worker.recognize(canvas);
+                this.isWorkerBusy = false;
+                const tText = String(result?.data?.text || '').trim();
+                if (tText) {
+                  textPieces.push(tText);
+                }
+                const words: any[] = Array.isArray(result?.data?.words) ? result.data.words : [];
+                words.slice(0, 24).forEach((word: any, idx: number) => {
+                  const wText = String(word?.text || '').trim();
+                  const bbox = word?.bbox;
+                  if (!wText || !bbox || Number(word?.confidence || 0) < 45) return;
+                  const nums = extractNumericTokensFromText(wText);
+                  if (nums.length === 0 && wText.length < 3) return;
+                  const nx = Math.max(0, Math.min(1, bbox.x0 / w));
+                  const ny = Math.max(0, Math.min(1, bbox.y0 / h));
+                  const nw = Math.max(0.03, Math.min(1 - nx, (bbox.x1 - bbox.x0) / w));
+                  const nh = Math.max(0.03, Math.min(1 - ny, (bbox.y1 - bbox.y0) / h));
+                  boxes.push({
+                    id: `photo-tess-${idx}`,
+                    label: nums.length > 0 ? `OCR: ${nums[0]}` : wText.slice(0, 18),
+                    category: /^\d{5}$/.test(wText) ? 'odometer' : nums.length > 0 ? 'number' : 'document',
+                    x: nx,
+                    y: ny,
+                    width: nw,
+                    height: nh,
+                    confidence: Math.min(0.98, Math.max(0.55, Number(word.confidence || 75) / 100)),
+                    extractedText: wText,
+                    numbersFound: nums,
+                    source: 'tesseract',
+                  });
+                });
+              }
+            } catch {
+              this.isWorkerBusy = false;
+            }
+          }
+
+          const combinedText = textPieces.join('\n').trim();
+          const lines = combinedText
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean);
+          const tokens = combinedText
+            .split(/[\s,;]+/)
+            .map((t) => t.trim())
+            .filter(Boolean);
+          const numbers = extractNumericTokensFromText(combinedText);
+
+          resolve({ text: combinedText, lines, tokens, numbers, boxes });
+        } catch {
+          resolve(empty);
+        }
+      };
+      img.onerror = () => resolve(empty);
+      img.src = imageDataUrl;
+    });
+  }
+
+  /**
+   * Attempts on-device 5-digit odometer recognition from a static photo dataUrl via Tesseract.
+   */
+  static async recognizeMeterFromDataUrl(
+    imageDataUrl: string,
+    previousReading: number = 0
+  ): Promise<RealTimeDialResult | null> {
+    const res = await this.recognizeDataUrl(imageDataUrl);
+    const candidates = [...res.lines, ...res.tokens, ...res.numbers];
+    for (const token of candidates) {
+      if (/[a-zA-Z#$\-_/\\~`!@%^&*+=()[\]{}|:;"'<>,.?]/.test(token)) continue;
+      const cleanDigits = token.replace(/\s+/g, '');
+      if (/^\d{5}$/.test(cleanDigits)) {
+        const numVal = parseInt(cleanDigits, 10);
+        if (!Number.isNaN(numVal) && numVal >= 0 && numVal <= 99999) {
+          if (previousReading > 0) {
+            const isNormal = numVal >= previousReading;
+            const isRollover = previousReading >= 90000 && numVal < 10000;
+            if (!isNormal && !isRollover) continue;
+          }
+          const formatted = formatOdometerReading(numVal);
+          return {
+            readingValue: numVal,
+            formatted5Digits: formatted,
+            digits: formatted.split(''),
+            confidence: 0.91,
+            source: 'tesseract_photo_ocr',
+          };
+        }
+      }
+    }
     return null;
   }
 }

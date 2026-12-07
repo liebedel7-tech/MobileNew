@@ -25,7 +25,12 @@ import {
   CheckSquare,
   ShieldAlert,
   PowerOff,
-  Keyboard
+  Keyboard,
+  ScanText,
+  Copy,
+  Crosshair,
+  Sun,
+  Upload
 } from 'lucide-react';
 import { Consumer, ActiveScreen, MeterReading, StaffUser } from '../types';
 import { 
@@ -36,7 +41,12 @@ import {
   parseOdometerReading,
   extractReaderRoutes,
 } from '../constants/routes';
-import { OCRService, OCRResult } from '../services/ocrService';
+import { OCRService, OCRResult, UniversalOCRResult } from '../services/ocrService';
+import {
+  VisionAnalysisService,
+  DetectedObjectBox,
+  ImageQualityReport,
+} from '../services/visionAnalysisService';
 import { RealTimeScanner } from '../services/realTimeScanner';
 import { ScanOverlay } from '../components/ScanOverlay';
 import { DatabaseHelper } from '../services/databaseHelper';
@@ -58,7 +68,7 @@ interface ScanMeterScreenProps {
   onReloadData?: () => void;
 }
 
-type ScanWorkflowStep = 'IDENTIFY_TAG' | 'CONFIRM_CONSUMER' | 'SCAN_METER' | 'SUBMITTED';
+type ScanWorkflowStep = 'IDENTIFY_TAG' | 'CONFIRM_CONSUMER' | 'SCAN_METER' | 'SCAN_UNIVERSAL' | 'SUBMITTED';
 
 const normalizeIdentifier = (value?: string | null): string =>
   (value || '').trim().toLowerCase().replace(/[\s\-_]/g, '');
@@ -130,11 +140,20 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
   const [isReadingClear, setIsReadingClear] = useState<boolean>(false);
   const [clearConfidenceCount, setClearConfidenceCount] = useState<number>(0);
 
+  // Real-Time Computer Vision Object Detection & Image Quality Analysis States
+  const [liveDetectedObjects, setLiveDetectedObjects] = useState<DetectedObjectBox[]>([]);
+  const [liveQualityReport, setLiveQualityReport] = useState<ImageQualityReport | null>(null);
+  const [liveDetectedNumbers, setLiveDetectedNumbers] = useState<string[]>([]);
+  const [focusReticle, setFocusReticle] = useState<{ x: number; y: number; active: boolean } | null>(null);
+
   // OCR & Final Reading State
   const [ocrResult, setOcrResult] = useState<OCRResult | null>(null);
+  const [universalResult, setUniversalResult] = useState<UniversalOCRResult | null>(null);
+  const [copiedValue, setCopiedValue] = useState<string | null>(null);
   const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
   const [isSendingToAdmin, setIsSendingToAdmin] = useState(false);
   const [lastSubmittedReading, setLastSubmittedReading] = useState<MeterReading | null>(null);
+  const galleryUploadInputRef = useRef<HTMLInputElement>(null);
 
   // Quick manual tag input fallback
   const [manualTagQuery, setManualTagQuery] = useState('');
@@ -613,7 +632,9 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
       !cameraActive ||
       isProcessing ||
       ocrResult ||
+      universalResult ||
       scanStep === 'CONFIRM_CONSUMER' ||
+      scanStep === 'SCAN_UNIVERSAL' ||
       scanStep === 'SUBMITTED' ||
       !liveAutoScanActive ||
       deactivationBlock ||
@@ -732,6 +753,7 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
     cameraActive,
     isProcessing,
     ocrResult,
+    universalResult,
     scanStep,
     selectedConsumer,
     scannableConsumers,
@@ -742,6 +764,53 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
     isConsumerAlreadyScanned,
     handleTagIdentified,
     playMatchFeedback,
+  ]);
+
+  // 🎯 REAL-TIME OBJECT DETECTION, BOUNDARY TRACKING & IMAGE QUALITY ANALYSIS LOOP
+  useEffect(() => {
+    if (
+      !cameraActive ||
+      capturedPhoto ||
+      ocrResult ||
+      universalResult ||
+      scanStep === 'CONFIRM_CONSUMER' ||
+      scanStep === 'SUBMITTED' ||
+      deactivationBlock ||
+      pendingApprovalBlock
+    ) {
+      return;
+    }
+
+    let isAnalyzing = false;
+    const guideMode =
+      scanStep === 'SCAN_UNIVERSAL' ? 'universal' : scanStep === 'SCAN_METER' ? 'meter' : 'tag';
+
+    const interval = setInterval(async () => {
+      if (isAnalyzing || !videoRef.current || videoRef.current.videoWidth === 0) return;
+      isAnalyzing = true;
+      try {
+        const analysis = await VisionAnalysisService.analyzeFrame(videoRef.current, guideMode);
+        if (analysis) {
+          setLiveDetectedObjects(analysis.objects);
+          setLiveQualityReport(analysis.quality);
+          setLiveDetectedNumbers(analysis.detectedNumbers);
+        }
+      } catch {
+        // Silent frame tick handler
+      } finally {
+        isAnalyzing = false;
+      }
+    }, 280);
+
+    return () => clearInterval(interval);
+  }, [
+    cameraActive,
+    capturedPhoto,
+    ocrResult,
+    universalResult,
+    scanStep,
+    deactivationBlock,
+    pendingApprovalBlock,
   ]);
 
   // Direct manual tag query matcher (matches exact tag/serial/account against unread scannable + blocked route consumers)
@@ -825,6 +894,34 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
       }
     }
   };
+
+  const handleTapToFocus = useCallback(async (nx: number, ny: number) => {
+    setFocusReticle({ x: nx, y: ny, active: true });
+    setTimeout(() => {
+      setFocusReticle((prev) => (prev && prev.x === nx && prev.y === ny ? null : prev));
+    }, 1100);
+
+    if (streamRef.current) {
+      const track = streamRef.current.getVideoTracks()[0];
+      const capabilities = (track && track.getCapabilities && (track as any).getCapabilities()) as any;
+      if (capabilities?.focusMode?.length) {
+        try {
+          const advanced: any = {};
+          if (capabilities.focusMode.includes('single-shot')) {
+            advanced.focusMode = 'single-shot';
+          } else if (capabilities.focusMode.includes('continuous')) {
+            advanced.focusMode = 'continuous';
+          }
+          if (capabilities.pointsOfInterest) {
+            advanced.pointsOfInterest = [{ x: nx, y: ny }];
+          }
+          await (track as any).applyConstraints({ advanced: [advanced] });
+        } catch {
+          // Hardware tap-to-focus not supported on all lenses
+        }
+      }
+    }
+  }, []);
 
   // Accept Real-Time Lock Directly
   const handleAcceptRealTimeTag = () => {
@@ -929,6 +1026,35 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
       } finally {
         setIsProcessing(false);
       }
+    } else if (scanStep === 'SCAN_UNIVERSAL') {
+      // Universal Object, Document & Physical Number OCR + Image Quality & Bounding Boxes
+      setIsProcessing(true);
+      setCapturedPhoto(photo);
+      setOcrResult(null);
+      setUniversalResult(null);
+      try {
+        const res = await OCRService.analyzeUniversalPhoto(photo);
+        setUniversalResult(res);
+        if (res.success) {
+          playMatchFeedback();
+        }
+      } catch (err) {
+        console.warn('Universal capture analysis note:', err);
+        setUniversalResult({
+          success: false,
+          subjectType: 'physical_object',
+          primaryNumber: null,
+          numbersDetected: [],
+          fullText: '',
+          detectedObjects: [],
+          qualityReport: null,
+          confidence: 0,
+          message: 'Could not analyze image. Ensure clear lighting and try again.',
+          source: 'universal_ocr_error',
+        });
+      } finally {
+        setIsProcessing(false);
+      }
     } else if (scanStep === 'SCAN_METER' && selectedConsumer) {
       // Stage 2: Analyze 5-digit Odometer Dial Reading ONLY
       setIsProcessing(true);
@@ -958,6 +1084,8 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
               meterSerialDetected: selectedConsumer?.meterSerial || '',
               meterCondition: 'Invalid Reading',
               potentialLeak: false,
+              detectedObjects: result.detectedObjects || [],
+              qualityReport: result.qualityReport || null,
               source: 'validation_error',
               message: `Invalid Reading Error: Detected dial reading (${formatOdometerReading(result.readingValue)} cu.m.) cannot be smaller than the previous record (${formatOdometerReading(prev)} cu.m.). The system will not populate random numbers. Please retake photo with clear alignment or type the reading manually.`,
             });
@@ -1230,11 +1358,15 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
     setIdentifiedTagNumber('');
     setIdentifiedEntities([]);
     setOcrResult(null);
+    setUniversalResult(null);
     setCapturedPhoto(null);
     setLiveTagDetected(null);
     setLiveDetectedConsumer(null);
     setLiveReadingDigits(null);
     setLiveReadingValue(null);
+    setLiveDetectedObjects([]);
+    setLiveQualityReport(null);
+    setLiveDetectedNumbers([]);
     setIsReadingClear(false);
     setClearConfidenceCount(0);
     setLastSubmittedReading(null);
@@ -1253,6 +1385,30 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
     handleResetScan();
   };
 
+  const handleSwitchScannerMode = (target: 'meter_flow' | 'universal') => {
+    setOcrResult(null);
+    setUniversalResult(null);
+    setCapturedPhoto(null);
+    setLiveDetectedObjects([]);
+    setLiveDetectedNumbers([]);
+    setIsProcessing(false);
+    if (target === 'universal') {
+      setScanStep('SCAN_UNIVERSAL');
+    } else {
+      setScanStep(selectedConsumer ? 'SCAN_METER' : 'IDENTIFY_TAG');
+    }
+  };
+
+  const handleCopyDetectedNumber = async (val: string) => {
+    try {
+      await navigator.clipboard?.writeText(val);
+      setCopiedValue(val);
+      setTimeout(() => setCopiedValue((cur) => (cur === val ? null : cur)), 1500);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
+
   return (
     <div className="relative w-full h-full min-h-0 max-h-full bg-slate-950 flex flex-col justify-start select-none overflow-hidden touch-pan-y">
       {/* TOP COMPACT HEADER & NAVIGATION BAR */}
@@ -1269,7 +1425,7 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
                   onNavigate('dashboard');
                 }
               }}
-              className="px-2.5 py-1.5 bg-slate-900 border border-slate-700 text-sky-400 rounded-xl text-xs font-bold flex items-center gap-1 hover:bg-slate-800 transition active:scale-95 cursor-pointer"
+              className="min-h-[38px] px-2.5 py-1.5 bg-slate-900 border border-slate-700 text-sky-400 rounded-xl text-xs font-bold flex items-center gap-1 hover:bg-slate-800 transition active:scale-95 cursor-pointer whitespace-nowrap"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Exit</span>
@@ -1278,48 +1434,49 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
             <button
               type="button"
               onClick={handleResetScan}
-              className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white rounded-xl text-xs font-semibold flex items-center gap-1 transition active:scale-95 cursor-pointer"
+              className="min-h-[38px] px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white rounded-xl text-xs font-semibold flex items-center gap-1 transition active:scale-95 cursor-pointer whitespace-nowrap"
               title="Reset camera and start fresh scan"
             >
               <RotateCw className="w-3.5 h-3.5 text-amber-400" />
-              <span>New Scan</span>
+              <span>Reset</span>
             </button>
           </div>
 
-          {/* Dynamic Stage Pill */}
-          <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-700 px-2.5 py-1.5 rounded-xl text-xs font-mono shadow-sm">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                isOffline
-                  ? 'bg-amber-400'
-                  : scanStep === 'CONFIRM_CONSUMER'
-                  ? 'bg-amber-400'
-                  : selectedConsumer
-                  ? 'bg-sky-400'
-                  : 'bg-emerald-400'
-              }`}
-            />
-            <span className="font-bold text-white text-[11px] sm:text-xs">
-              {scanStep === 'SUBMITTED'
-                ? isOffline
-                  ? 'SAVED OFFLINE'
-                  : 'SENT TO ADMIN'
-                : scanStep === 'CONFIRM_CONSUMER'
-                ? 'CONSUMER INFO'
-                : scanStep === 'SCAN_METER'
-                ? isOffline
-                  ? 'OFFLINE DIALS'
-                  : 'ODOMETER SCAN'
-                : 'TAG SCAN'}
-            </span>
-          </div>
+          {/* Scanner Mode Segmented Switcher: Water Meter vs Object & Document OCR */}
+          {scanStep !== 'SUBMITTED' && scanStep !== 'CONFIRM_CONSUMER' && (
+            <div className="flex items-center bg-slate-900 border border-slate-800 rounded-xl p-0.5 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => handleSwitchScannerMode('meter_flow')}
+                className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap ${
+                  scanStep !== 'SCAN_UNIVERSAL'
+                    ? 'bg-sky-600 text-white shadow-sm'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Meter Flow
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchScannerMode('universal')}
+                className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+                  scanStep === 'SCAN_UNIVERSAL'
+                    ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <ScanText className="w-3 h-3" />
+                <span>Doc / Object</span>
+              </button>
+            </div>
+          )}
 
           {/* Real-Time Auto-Scan Toggle */}
           {(scanStep === 'IDENTIFY_TAG' || scanStep === 'SCAN_METER') && (
             <button
               type="button"
               onClick={() => setLiveAutoScanActive(!liveAutoScanActive)}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 border transition cursor-pointer ${
+              className={`min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 border transition cursor-pointer whitespace-nowrap ${
                 liveAutoScanActive
                   ? 'bg-emerald-950 text-emerald-300 border-emerald-600 shadow-sm'
                   : 'bg-slate-900 text-slate-300 border-slate-700'
@@ -1454,10 +1611,36 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
             )}
           </div>
         )}
+        {/* UNIVERSAL DOCUMENT / OBJECT OCR BANNER */}
+        {scanStep === 'SCAN_UNIVERSAL' && !universalResult && (
+          <div className="flex items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 px-3 py-1.5 rounded-xl text-xs">
+            <span className="text-amber-300 font-medium flex items-center gap-1.5 truncate">
+              <ScanText className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Point camera or upload photo of meter, document, or numbered object</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => galleryUploadInputRef.current?.click()}
+              className="text-sky-300 hover:text-white font-semibold text-xs flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 shrink-0 cursor-pointer"
+            >
+              <Upload className="w-3 h-3" />
+              <span>Upload</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* COMPACT VIEWFINDER & CONFIRMATION WORKSPACE */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2 flex flex-col items-center justify-start space-y-2.5 max-w-md mx-auto w-full">
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2 flex flex-col items-center justify-start space-y-2.5 max-w-md lg:max-w-2xl mx-auto w-full">
+        {/* Hidden Photo Upload Fallback Input (for documents, physical objects, or desktop testing without camera) */}
+        <input
+          ref={galleryUploadInputRef}
+          type="file"
+          accept="image/*"
+          onChange={handleNativeCameraFile}
+          className="hidden"
+        />
+
         {/* Viewfinder Bounded Box (Compact preview strip during CONFIRM_CONSUMER so video stays warm without hiding Consumer Info Card) */}
         <div
           className={`relative w-full rounded-2xl overflow-hidden border-2 bg-slate-950 shadow-2xl flex items-center justify-center transition-all duration-300 shrink-0 ${
@@ -1465,10 +1648,12 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
               ? 'h-24 border-emerald-500/80'
               : scanStep === 'SUBMITTED'
               ? 'h-0 border-0 opacity-0 pointer-events-none'
-              : 'aspect-[4/3] max-h-[270px] sm:max-h-[300px]'
+              : 'aspect-[4/3] max-h-[290px] sm:max-h-[340px]'
           } ${
             scanStep === 'SCAN_METER'
               ? 'border-sky-500/80 shadow-[0_0_25px_rgba(14,165,233,0.25)]'
+              : scanStep === 'SCAN_UNIVERSAL'
+              ? 'border-amber-500/80 shadow-[0_0_25px_rgba(245,158,11,0.2)]'
               : 'border-emerald-500/80 shadow-[0_0_25px_rgba(16,185,129,0.25)]'
           }`}
         >
@@ -1523,14 +1708,39 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
             </div>
           )}
 
-          {/* Captured Photo Preview */}
+          {/* Captured Photo Preview WITH Object Detection Bounding Boxes Overlay */}
           {capturedPhoto && (
-            <div className="relative w-full h-full flex items-center justify-center p-2 bg-slate-950">
-              <img
-                src={capturedPhoto}
-                alt="Meter Dial"
-                className="max-h-full rounded-xl border border-sky-400 object-contain shadow-lg"
-              />
+            <div className="relative w-full h-full flex items-center justify-center p-1.5 bg-slate-950">
+              <div className="relative max-h-full max-w-full inline-flex items-center justify-center">
+                <img
+                  src={capturedPhoto}
+                  alt="Captured Scan Target"
+                  className="max-h-[270px] sm:max-h-[320px] w-auto rounded-xl border border-sky-400/80 object-contain shadow-lg"
+                />
+                {/* Overlay Detected Object & Number Bounding Boxes directly on photographed image */}
+                {(universalResult?.detectedObjects || ocrResult?.detectedObjects || []).map((obj) => (
+                  <div
+                    key={obj.id}
+                    style={{
+                      left: `${Math.max(1, Math.min(94, obj.x * 100))}%`,
+                      top: `${Math.max(1, Math.min(92, obj.y * 100))}%`,
+                      width: `${Math.max(6, Math.min(98, obj.width * 100))}%`,
+                      height: `${Math.max(5, Math.min(96, obj.height * 100))}%`,
+                    }}
+                    className={`absolute border-2 rounded pointer-events-none ${
+                      obj.category === 'odometer' || obj.category === 'number'
+                        ? 'border-sky-400'
+                        : obj.category === 'tag'
+                        ? 'border-emerald-400'
+                        : 'border-amber-400'
+                    }`}
+                  >
+                    <span className="absolute -top-4 left-0 bg-slate-950/95 border border-slate-700 text-white text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded truncate max-w-[160px] leading-none">
+                      {obj.label} {Math.round((obj.confidence || 0.9) * 100)}%
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -1545,7 +1755,7 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
                   {isStartingCamera ? 'Starting Camera...' : 'Live Camera Offline'}
                 </h3>
                 <p className="text-[11px] text-slate-300 leading-snug">
-                  {cameraError || 'Grant camera permission for live scanning, or snap a photo with your Phone Camera App.'}
+                  {cameraError || 'Grant camera permission for live object detection, or snap/upload a photo below.'}
                 </p>
               </div>
               <div className="w-full max-w-xs flex flex-col gap-1.5">
@@ -1570,40 +1780,59 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
                     <span>Lens</span>
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => nativeCameraInputRef.current?.click()}
-                  className="w-full py-2 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow active:scale-95 transition cursor-pointer"
-                >
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>Use Phone Camera App</span>
-                </button>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => nativeCameraInputRef.current?.click()}
+                    className="py-2 px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1 shadow active:scale-95 transition cursor-pointer"
+                  >
+                    <Smartphone className="w-3.5 h-3.5" />
+                    <span>Phone Camera</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => galleryUploadInputRef.current?.click()}
+                    className="py-2 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-bold text-xs flex items-center justify-center gap-1 shadow active:scale-95 transition cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Upload Photo</span>
+                  </button>
+                </div>
               </div>
             </div>
           )}
 
-          {/* Viewfinder Reticle with Live Optical Numbers & Tag Feedback */}
-          {cameraActive && !ocrResult && !capturedPhoto && (scanStep === 'IDENTIFY_TAG' || scanStep === 'SCAN_METER') && (
-            <ScanOverlay
-              onCapture={handleCaptureButton}
-              onToggleTorch={handleToggleTorch}
-              onFlipCamera={handleFlipCamera}
-              onTypeReading={() => onNavigate(selectedConsumer ? 'reading_entry' : 'consumers')}
-              torchOn={torchOn}
-              isProcessing={isProcessing}
-              cameraActive={cameraActive}
-              mode={scanStep === 'SCAN_METER' ? 'meter' : 'tag'}
-              isAutoScanning={liveAutoScanActive}
-              liveTagDetected={liveTagDetected}
-              liveReadingDigits={liveReadingDigits}
-              liveReadingValue={liveReadingValue}
-              liveConfidence={liveConfidence}
-              zoom={zoomLevel}
-              onSetZoom={handleSetZoom}
-              isReadingClear={isReadingClear}
-              clearConfidenceCount={clearConfidenceCount}
-            />
-          )}
+          {/* Viewfinder Reticle with Real-Time Object Bounding Boxes, Quality Metrics, & Camera Guidance */}
+          {cameraActive &&
+            !ocrResult &&
+            !universalResult &&
+            !capturedPhoto &&
+            (scanStep === 'IDENTIFY_TAG' || scanStep === 'SCAN_METER' || scanStep === 'SCAN_UNIVERSAL') && (
+              <ScanOverlay
+                onCapture={handleCaptureButton}
+                onToggleTorch={handleToggleTorch}
+                onFlipCamera={handleFlipCamera}
+                onTapToFocus={handleTapToFocus}
+                onTypeReading={() => onNavigate(selectedConsumer ? 'reading_entry' : 'consumers')}
+                torchOn={torchOn}
+                isProcessing={isProcessing}
+                cameraActive={cameraActive}
+                mode={scanStep === 'SCAN_UNIVERSAL' ? 'universal' : scanStep === 'SCAN_METER' ? 'meter' : 'tag'}
+                isAutoScanning={liveAutoScanActive}
+                liveTagDetected={liveTagDetected}
+                liveReadingDigits={liveReadingDigits}
+                liveReadingValue={liveReadingValue}
+                liveConfidence={liveConfidence}
+                zoom={zoomLevel}
+                onSetZoom={handleSetZoom}
+                isReadingClear={isReadingClear}
+                clearConfidenceCount={clearConfidenceCount}
+                detectedObjects={liveDetectedObjects}
+                qualityReport={liveQualityReport}
+                liveDetectedNumbers={liveDetectedNumbers}
+                focusReticle={focusReticle}
+              />
+            )}
 
           {/* 🚫 DEACTIVATION BLOCK OVERLAY */}
           {deactivationBlock && (
@@ -1948,8 +2177,139 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
           </div>
         )}
 
+        {/* 🔍 UNIVERSAL OCR, OBJECT DETECTION & IMAGE QUALITY RESULTS PANEL */}
+        {scanStep === 'SCAN_UNIVERSAL' && universalResult && (
+          <div className="p-3.5 bg-slate-900 border border-slate-800 rounded-2xl shadow-xl space-y-3 z-30 max-w-lg mx-auto w-full">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+              <div className="flex items-center gap-2 min-w-0">
+                {universalResult.success ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <h3 className="font-bold text-xs sm:text-sm text-white truncate">
+                    Object & Number Recognition
+                  </h3>
+                  <span className="text-[11px] text-slate-400 font-mono truncate block">
+                    {universalResult.subjectType.replace(/_/g, ' ')} · {universalResult.detectedObjects.length} object(s) · {Math.round(universalResult.confidence * 100)}%
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setUniversalResult(null);
+                  setCapturedPhoto(null);
+                  startCamera(facingMode);
+                }}
+                className="text-xs text-sky-400 hover:text-white px-2.5 py-1 bg-slate-800 border border-slate-700 rounded-lg cursor-pointer shrink-0"
+              >
+                Retake
+              </button>
+            </div>
+
+            {/* Image Quality, Blur, Lighting & Positioning Diagnostics */}
+            {universalResult.qualityReport && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums">
+                <div className="bg-slate-950 border border-slate-800 rounded-lg p-2">
+                  <span className="text-slate-400 block text-[10px]">Focus / Blur</span>
+                  <span className={`font-bold ${universalResult.qualityReport.isBlurry ? 'text-rose-300' : 'text-emerald-300'}`}>
+                    {universalResult.qualityReport.focusState} ({universalResult.qualityReport.sharpnessScore}%)
+                  </span>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-lg p-2">
+                  <span className="text-slate-400 block text-[10px]">Lighting</span>
+                  <span className={`font-bold ${universalResult.qualityReport.lightingState === 'GOOD' ? 'text-emerald-300' : 'text-amber-300'}`}>
+                    {universalResult.qualityReport.lightingState.replace(/_/g, ' ')}
+                  </span>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-lg p-2">
+                  <span className="text-slate-400 block text-[10px]">Boundaries</span>
+                  <span className="font-bold text-sky-300">
+                    {universalResult.qualityReport.boundaryClarity}%
+                  </span>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-lg p-2">
+                  <span className="text-slate-400 block text-[10px]">Positioning</span>
+                  <span className={`font-bold ${universalResult.qualityReport.isProperlyPositioned ? 'text-emerald-300' : 'text-amber-300'}`}>
+                    {universalResult.qualityReport.isProperlyPositioned ? 'Centered' : 'Off-Center'} ({universalResult.qualityReport.positioningScore}%)
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Recognized Numbers List */}
+            {universalResult.numbersDetected.length > 0 ? (
+              <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 space-y-1.5">
+                <span className="text-[11px] font-semibold text-slate-300 block">
+                  Numbers Recognized ({universalResult.numbersDetected.length})
+                </span>
+                <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                  {universalResult.numbersDetected.map((item, idx) => (
+                    <div
+                      key={`${item.value}-${idx}`}
+                      className="flex items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono font-bold text-sm text-sky-300 tabular-nums block truncate">
+                          {item.value}
+                        </span>
+                        <span className="text-[11px] text-slate-400 truncate block">
+                          {item.label}{item.context ? ` · ${item.context}` : ''}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyDetectedNumber(item.value)}
+                        className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-200 flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>{copiedValue === item.value ? 'Copied' : 'Copy'}</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-amber-200 bg-amber-950/60 border border-amber-800/80 rounded-xl p-2.5">
+                {universalResult.message}
+              </p>
+            )}
+
+            {/* Full Extracted Document / Object Text */}
+            {universalResult.fullText && (
+              <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 space-y-1">
+                <span className="text-[11px] font-semibold text-slate-300 block">Extracted Text</span>
+                <p className="text-xs font-mono text-slate-200 whitespace-pre-wrap break-words max-h-28 overflow-y-auto leading-relaxed">
+                  {universalResult.fullText}
+                </p>
+              </div>
+            )}
+
+            {/* Detected Object Boundaries List */}
+            {universalResult.detectedObjects.length > 0 && (
+              <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 space-y-1">
+                <span className="text-[11px] font-semibold text-slate-300 block">
+                  Detected Objects ({universalResult.detectedObjects.length})
+                </span>
+                <div className="space-y-1 text-xs font-mono">
+                  {universalResult.detectedObjects.map((obj) => (
+                    <div key={obj.id} className="flex items-center justify-between text-slate-300">
+                      <span className="truncate">{obj.label}</span>
+                      <span className="text-sky-300 shrink-0 tabular-nums">
+                        {Math.round(obj.confidence * 100)}%
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* 📊 OCR READING IDENTIFIED BOTTOM SHEET */}
-        {ocrResult && scanStep !== 'SUBMITTED' && (
+        {ocrResult && scanStep !== 'SUBMITTED' && scanStep !== 'SCAN_UNIVERSAL' && (
           <div className="p-3 bg-slate-900 border border-slate-800 rounded-2xl shadow-xl space-y-2 z-30 max-w-lg mx-auto w-full">
             <div className="flex items-center justify-between pb-1 border-b border-slate-800">
               <div className="flex items-center gap-1.5">
@@ -1964,11 +2324,13 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
                       ? '5-Digit Meter Reading Detected' 
                       : ocrResult.status === 'REJECTED_INVALID_READING'
                       ? 'Invalid Reading Error'
+                      : ocrResult.status === 'REJECTED_BLURRY'
+                      ? 'Blurry Capture Detected'
                       : 'Meter Reading Error'}
                   </h3>
-                  <span className="text-[9px] text-slate-400 font-mono">
+                  <span className="text-[10px] text-slate-400 font-mono">
                     {ocrResult.success 
-                      ? `Confidence: ${(ocrResult.confidence * 100).toFixed(0)}%` 
+                      ? `Confidence: ${(ocrResult.confidence * 100).toFixed(0)}%${ocrResult.qualityReport ? ` · Quality: ${ocrResult.qualityReport.qualityScore}%` : ''}` 
                       : 'Random numbers rejected — manual entry required'}
                   </span>
                 </div>
@@ -1986,6 +2348,13 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
                 Retake
               </button>
             </div>
+
+            {ocrResult.qualityReport && (ocrResult.qualityReport.isBlurry || ocrResult.qualityReport.lightingState !== 'GOOD') && (
+              <div className="bg-amber-950/70 border border-amber-700/80 rounded-lg px-2.5 py-1.5 text-[11px] text-amber-200 flex items-center justify-between gap-2 font-mono">
+                <span className="truncate">{ocrResult.qualityReport.guidanceMessage}</span>
+                <span className="shrink-0 tabular-nums">Focus {ocrResult.qualityReport.sharpnessScore}%</span>
+              </div>
+            )}
 
             {ocrResult.success ? (
               <div className="space-y-2">
@@ -2210,6 +2579,29 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
                 <span>Rescan Tag</span>
               </button>
             </>
+          ) : scanStep === 'SCAN_UNIVERSAL' && universalResult ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setUniversalResult(null);
+                  setCapturedPhoto(null);
+                  startCamera(facingMode);
+                }}
+                className="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-2.5 rounded-xl shadow flex items-center justify-center gap-1.5 text-xs uppercase tracking-wider transition active:scale-95 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Scan Another Object</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => galleryUploadInputRef.current?.click()}
+                className="px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer shrink-0"
+              >
+                <Upload className="w-3.5 h-3.5 text-amber-400" />
+                <span>Upload</span>
+              </button>
+            </>
           ) : !ocrResult && scanStep !== 'SUBMITTED' ? (
             <button
               type="button"
@@ -2218,6 +2610,8 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
               className={`flex-1 font-bold py-2.5 rounded-xl shadow flex items-center justify-center gap-1.5 text-xs uppercase tracking-wider transition active:scale-95 cursor-pointer disabled:opacity-50 ${
                 !cameraActive
                   ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/30 font-black'
+                  : scanStep === 'SCAN_UNIVERSAL'
+                  ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 font-black'
                   : selectedConsumer
                   ? isReadingClear
                     ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/30 font-black'
@@ -2239,7 +2633,9 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
                 <>
                   <Camera className="w-4 h-4" />
                   <span>
-                    {selectedConsumer
+                    {scanStep === 'SCAN_UNIVERSAL'
+                      ? 'Scan Object / Document'
+                      : selectedConsumer
                       ? isReadingClear
                         ? 'Capture Clear Reading'
                         : 'Capture Dial'
@@ -2292,11 +2688,15 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
             </button>
           )}
 
-          {/* Persistent Fallback Action: Type Reading Manually / Consumers */}
-          {scanStep !== 'CONFIRM_CONSUMER' && scanStep !== 'SUBMITTED' && (
+          {/* Persistent Fallback Action: Type Reading Manually / Upload Photo / Consumers */}
+          {scanStep !== 'CONFIRM_CONSUMER' && scanStep !== 'SUBMITTED' && !(scanStep === 'SCAN_UNIVERSAL' && universalResult) && (
             <button
               type="button"
               onClick={() => {
+                if (scanStep === 'SCAN_UNIVERSAL') {
+                  galleryUploadInputRef.current?.click();
+                  return;
+                }
                 const photo = capturedPhoto || (videoRef.current ? OCRService.captureFrameFromVideo(videoRef.current) : '');
                 if (selectedConsumer && onOCRComplete && photo) {
                   onOCRComplete({
@@ -2309,10 +2709,23 @@ export const ScanMeterScreen: React.FC<ScanMeterScreenProps> = ({
                 }
               }}
               className="px-3 py-2.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-sky-400 hover:text-white rounded-xl text-xs font-bold font-mono flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer shadow shrink-0"
-              title="Type reading manually if dial is damaged, moisture-filled, or unclear"
+              title={
+                scanStep === 'SCAN_UNIVERSAL'
+                  ? 'Upload an image of a meter, document, or physical object'
+                  : 'Type reading manually if dial is damaged, moisture-filled, or unclear'
+              }
             >
-              <Keyboard className="w-4 h-4 text-sky-400 shrink-0" />
-              <span>{selectedConsumer ? 'Type Manually' : 'Consumers'}</span>
+              {scanStep === 'SCAN_UNIVERSAL' ? (
+                <>
+                  <Upload className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>Upload</span>
+                </>
+              ) : (
+                <>
+                  <Keyboard className="w-4 h-4 text-sky-400 shrink-0" />
+                  <span>{selectedConsumer ? 'Type Manually' : 'Consumers'}</span>
+                </>
+              )}
             </button>
           )}
         </div>
